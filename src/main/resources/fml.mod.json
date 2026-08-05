@@ -1,29 +1,28 @@
 {
   "schemaVersion": 1,
-  "id": "modid",
+  "id": "polymorph",
   "version": "${version}",
-  "name": "Example mod",
-  "description": "This is an example description! Tell everyone what your mod is about!",
+  "name": "Polymorph",
+  "description": "Recipe conflict selector for MITE 1.6.4",
   "authors": [
-    "Me!"
+    "postyizhan"
   ],
   "contact": {
-    "homepage": "https://minecraftistooeasy.github.io/",
-    "sources": "https://github.com/MinecraftIsTooEasy/fish-example-mod"
+    "sources": "https://github.com/postyizhan/polymorph-MITE"
   },
-  "license": "CC0-1.0",
-  "icon": "assets/modid/icon.png",
+  "license": "LGPL-3.0-or-later",
+  "icon": "assets/polymorph/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [
-      "com.example.ExampleMod"
+      "com.github.postyizhan.polymorph.Polymorph"
     ],
-    "registry": [
-      "com.example.register.ExampleRegistryInit"
+    "client": [
+      "com.github.postyizhan.polymorph.PolymorphClient"
     ]
   },
   "mixins": [
-    "modid.mixins.json"
+    "polymorph.mixins.json"
   ],
   "depends": {
     "fishmodloader": ">=3.4.0",
@@ -31,8 +30,5 @@
     "java": ">=17",
     "rusted_iron_core": ">=1.3.5"
   },
-  "suggests": {
-    "another-mod": "*"
-  },
-  "accessWidener": "modid.accesswidener"
+  "accessWidener": "polymorph.accesswidener"
 }

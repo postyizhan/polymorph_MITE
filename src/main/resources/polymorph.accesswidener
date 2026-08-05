@@ -1,0 +1,6 @@
+accessWidener v1 named
+
+# GuiContainer fields needed by SelectorRenderer static helper
+accessible field  net/minecraft/GuiContainer itemRenderer Lnet/minecraft/RenderItem;
+accessible field  net/minecraft/GuiScreen fontRenderer Lnet/minecraft/FontRenderer;
+accessible method net/minecraft/GuiContainer drawItemStackTooltip (Lnet/minecraft/ItemStack;II)V

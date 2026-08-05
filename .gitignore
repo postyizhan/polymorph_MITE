@@ -38,3 +38,13 @@ hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+
+# 只读参考文献（不修改、不提交）
+
+FishModLoader/
+polymorph_plus-26.1.2/
+retroEMI-MITE-master/
+
+# 子代理运行日志
+
+.pi-subagents/
