@@ -81,13 +81,26 @@ public final class RecipeSelectionHandler {
         return true;
     }
 
+    /**
+     * 请求被拒时把服务端真值回传，纠正客户端的乐观更新。
+     *
+     * <p>无有效选择时发 {@link S2CConfirmSelection#CLEAR_SENTINEL} 而非静默 return ——
+     * 阶段 B 没有乐观更新，静默是安全的；阶段 C 加了乐观更新后，静默会让客户端的乐观值
+     * 永久粘住，UI 与服务端真值长期分叉。
+     *
+     * <p>varint 负数往返已复验：RIC 的 writeVarInt 用 iushr（-1 编 5 字节），readVarInt 在
+     * numRead &gt; 5 才抛，恰好 5 字节可读回。C2S 侧已有 recipeIndex &lt; 0 守卫，
+     * 哨兵只走 S2C 方向。
+     */
     private static void sendCurrentSelection(ServerPlayer player, MITEContainerCrafting container,
                                              RecipeSelection current) {
         if (current == null) {
+            sendClear(player, container);
             return;
         }
         List recipes = CraftingManager.getInstance().getRecipeList();
         if (current.globalIndex() < 0 || current.globalIndex() >= recipes.size()) {
+            sendClear(player, container);
             return;
         }
         ItemStack output = ((IRecipe) recipes.get(current.globalIndex())).getRecipeOutput();
@@ -95,7 +108,16 @@ public final class RecipeSelectionHandler {
                 && output.getItemSubtype() == current.outSubtype()
                 && output.stackSize == current.outStackSize()) {
             sendSelection(player, container, current);
+        } else {
+            // 存的选择已对不上配方表（第三方 mod 重注册配方等），服务端侧也该丢弃。
+            SelectionStore.clear(player, false);
+            sendClear(player, container);
         }
+    }
+
+    private static void sendClear(ServerPlayer player, MITEContainerCrafting container) {
+        Network.sendToClient(player, new S2CConfirmSelection(container.windowId,
+                S2CConfirmSelection.CLEAR_SENTINEL, 0, 0, 0));
     }
 
     private static void sendSelection(ServerPlayer player, MITEContainerCrafting container,
