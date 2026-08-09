@@ -6,7 +6,9 @@
 
 ## 0. 一句话状态
 
-阶段 A、B 的代码已落地并通过 `./gradlew clean build`；三个交叉审核维度中**两个已清零问题、一个未完成**；**实机行为验收尚未做**。阶段 C（客户端 UI）未开工。
+阶段 A、B **已验收通过**：编译通过、三个交叉审核维度全部完成（§3）、**实机行为验收于 2026-08-09 由用户跑通**（原话「测试可用」；§6.1 三项观察未逐项回报，其中第 3 项品质正确性是 `PLAN.md §7` 结论的唯一实机背书，后续若怀疑该结论可重验此项）。阶段 C（客户端 UI + EMI 集成）**可以开工**，前置抽验亦已清，任务书 `task-phase-c.md`。
+
+**本轮（EMI 兼容审核）新增**：补齐了此前完全缺失的 retroEMI 兼容规格 → `08-emi-integration.md`。EMI 的四项兼容面已对**发布产物** javap 实证：不改配方表（全局索引方案安全 ✅）、绘制层级安全 ✅、滚轮注入点冲突（已定处置）⚠️、`onGuiClosed` 会被 cancel（已定处置）⚠️。`build.gradle` 已接线 EMI 依赖并复验构建通过。详见 §9。
 
 ---
 
@@ -68,7 +70,7 @@ Polymorph.java  PolymorphClient.java
 |---|---|---|
 | API 幻觉 + Mixin 正确性 | ✅ 完成 | 零问题 |
 | 行为等价（对源 mod） | ✅ 完成 | 无 BLOCKER、无 MAJOR、1 个 MINOR（已裁定不改，见 §5） |
-| **网络包安全边界** | ❌ **未完成** | 两次派出均死于基础设施故障，**从未产出结论** |
+| 网络包安全边界 | ✅ 完成 | 无 BLOCKER、无 MAJOR。1 处真实缺陷已修，2 项前轮误判已修正，详见 §3.1 |
 
 ### 已验证通过的关键点
 - `@Redirect` 目标描述符与 `MITEContainerCrafting.onCraftMatrixChanged` 字节码常量池 `#72` 精确匹配；该方法内 `findMatchingRecipe` 调用点**唯一**，无需 `ordinal`
@@ -78,14 +80,55 @@ Polymorph.java  PolymorphClient.java
 - 全程用 `recipe.getCraftingResult(matrix)`，**无手工 `new CraftingResult(...)`**，`applicable_skillsets` 完整保留 → 技能限制未被绕过
 - PLAN.md §2.2c 三条、§2.2d 上限与回落、§2.3d 去重键（含 `getUnmodifiedDifficulty()`）全部命中
 
-### ⚠️ 下一个对话的第一优先级
-**补做网络包安全审核**。它覆盖 PLAN.md §2.2b 第 1–8 项（包侧校验链）与刷物品/DoS 风险，是唯一未被独立审过的维度。需重点看：
-- `C2SSelectRecipe.readPacket()` / `apply()` 是否整体 `try/catch Throwable`（BLOCKER：单人模式走 `MemoryConnection`，异常会 `ReportedException` 崩游戏；且 RIC 异常表只捕 `Exception` 不捕 `Error`）
-- `S2CConfirmSelection.apply()` 客户端侧同样要 `catch Throwable`（`NetClientHandler.processReadPackets` 无异常表）
-- `RecipeSelectionHandler` 的速率限制（每玩家每 tick ≤2 包）与 `clearRateState` 是否会泄漏
-- `openContainer instanceof MITEContainerCrafting` 是否先于 windowId 比较（windowId 是小整数循环递增，会撞）
-- `canInteractWith(player)` 是否校验
-- `readVarInt` 可解出负数 → 索引下界是否校验
+### 3.1 网络包安全审核结果（本轮补做）
+
+§2.2b 第 1–8 项逐项命中，无一缺失：
+
+| 检查项 | 位置 | 结论 |
+|---|---|---|
+| 整体 `try/catch Throwable` | 两个包类共 4 处 | ✅ 已就位，见下方「承重结构」 |
+| `instanceof MITEContainerCrafting` 先于 windowId | `RecipeSelectionHandler.java:26-29` | ✅ 顺序正确 |
+| `canInteractWith(player)` | `:29` | ✅ |
+| 索引双端边界（含负数 varint） | `:34` | ✅ |
+| 每 tick 速率上限 | `:37-39, 70-82` | ✅ 且位于变更操作之前 |
+| 幂等短路 | `:41-47` | ✅ |
+| 输出指纹一致 | `:50-55` | ✅ 防伪造的实际闸门 |
+| `clearRateState` 接线 | `Polymorph.java:27`（`onPlayerLoggedOut`）| ✅ 无泄漏 |
+
+**四处 `catch (Throwable)` 是承重结构，勿删。** 已在代码内加注释固化理由。字节码证据：RIC 的 `NetServerHandlerMixin.handleCustomPayload` **异常表条目数 = 0**（offset 56 `readPacket` → 69 `apply`，裸调用，`74: return` 收尾），客户端侧 `NetClientHandlerMixin` 同构。任何 Throwable 原样上抛。交接文档原先把这条记为 BLOCKER 风险——**前提为真，但缓解已就位**，故它是「已正确处理」而非缺陷。
+
+**线程模型已实证闭环**（原 PLAN.md §171/§307 声称「已确认」，本轮独立复核为真）：`Packet.canProcessAsync()` 字节码为 `iconst_0; ireturn`，且 `Packet250CustomPayload` **未 override**（javap 方法表计数 0）→ 恒走入队分支，分发在主线程 `processReadPackets`。**`HashMap` 无需并发保护，直接改容器状态安全。**
+
+#### 已修（1 处真实缺陷）
+
+`RecipeCandidateFinder.find()` 缺 `getRecipeOutput()` 非空守卫。`IRecipe.getRecipeOutput()` 无非空契约（`ShapedRecipes` 直接 `areturn` 字段），而 `find()` 的过滤条件查的是 `getCraftingResult().item_stack`——**两个不同字段**。`recipeOutput` 为 null 但 `getCraftingResult()` 正常的第三方 `IRecipe` 会进候选集，随后 `selectionOf()` 解引用 null → NPE，且发生在 **mixin redirect 内（该路径无 try/catch）**，会上抛进 `onCraftMatrixChanged`。已在循环首部加 `continue` 守卫。此类配方本就无法用指纹表达，排除它不损失可选性。
+
+#### 修正前轮两处误判（均为审核者自身的错，非代码问题）
+
+1. **「客户端可选中全表任意索引」不可利用。** redirect 从活矩阵重新推导候选，仅当 `matches()` 在候选集内认回时才采纳，否则回落 `candidates.get(0)`；随后 `recipe.matches` → `isRecipeForbidden` → `getCraftingResult` → `isCraftingResultForbidden` 全链复验。刷物品与绕过技能限制均不可达。存储侧接受任意索引无害。
+2. **DoS 一项由 MEDIUM 下调、不改限速。** PLAN.md §605 的判断更准：`find()` 里 `getCraftingResult` 只对**已匹配**的少数配方执行，几百条配方的 `matches()` 全表扫描在主线程成本可忽略。前轮「40 次全量扫描/秒」把成本说重了。限速 2/tick 防的本就是 `onCraftMatrixChanged` 连带开销，它已在防。
+
+#### ~~未修，留给阶段 C 决定~~ → 本轮已定案
+
+`sendCurrentSelection` 在 `current == null` 时静默 return（`:86-88`），指纹不匹配的客户端拿不到纠正包，UI 可能与服务端真值长期不一致。
+
+**定案：用 `recipeIndex == -1` 作哨兵表示「清除选择」。** 阶段 B 时这是 LOW（客户端无乐观更新，redirect 每次全量复验），但 PLAN.md §2.3d 第 3 点采纳乐观更新后**升级为真缺陷**：拒绝路径无回滚包，客户端乐观值永久粘住。
+
+线协议可行性已 javap 复验：RIC `PacketByteBuf$1.writeVarInt` 用 `iushr`，`-1` 编 5 字节正常终止；`$2.readVarInt` 在 `numRead > 5` 才抛，恰好 5 字节可读回 → `-1` **可无损往返**。C2S 侧已有 `recipeIndex < 0` 守卫（`RecipeSelectionHandler:34`），哨兵仅用于 S2C 方向。实现随阶段 C 落地。
+
+#### 已作废
+
+「身份键改用 UUID」不可行。`EntityPlayer` 只有 `protected final String username`，无 UUID / GameProfile（javap 确认）。**1.6.4 无稳定 UUID**，用名字是唯一选择。offline-mode 下重连冒名者会继承前一玩家的选择，影响被 redirect 复验封顶（最坏是预选了另一条合法配方）。
+
+#### 顺带修的
+
+- `PolymorphCommand.java:51` 魔数 `14` → `RecipeCandidateFinder.MAX_CANDIDATES - 1`（数值等价，消除漂移风险）
+
+#### ~~已知缺口~~ → 本轮已定案：明确豁免
+
+项目零测试（`./gradlew build` 报 `:test NO-SOURCE`），与通用规则的 80% 覆盖率要求冲突。
+
+**定案：明确豁免，不搭测试框架**，以「字节码复验 + 实机验收」替代覆盖率闸门（已写进 PLAN.md §5）。理由：整个表面与游戏 jar 字节码耦合，单测需重度 mock `CraftingManager` / `MITEContainerCrafting`，极易 mock 到失真——测试通过而实际行为错，比没有测试更危险。替代保障是每条 API 断言对权威 jar 逐条 javap 复验 + 三维度交叉审核 + 阶段验收含实机跑通。此豁免为本项目专属。
 
 ---
 
@@ -124,13 +167,39 @@ Polymorph.java  PolymorphClient.java
 
 PLAN.md §5 阶段 B 验收除编译外还要求**实机端到端跑通选择往返**，我无法执行。
 
+### 6.0 曾经的死路：验收入口不通（已修）
+
+**PLAN.md §541 称命令是「阶段 B 唯一触发入口」，但它原本走不通。** 三轮交叉审核都没发现，因为审核的是代码正确性，无人推演操作流程。
+
+字节码证据：`MITEContainerCrafting.onContainerClosed`（`ContainerPlayer` **不 override**，2x2 同此）
+- offset 4：`EntityPlayer.clearCrafting()`
+- offset 29-54：遍历 `craft_matrix` 全部槽位 → `getStackInSlotOnClosing` → **`dropPlayerItem`**
+
+即**关界面瞬间矩阵必然为空**；而聊天框只能在无 GUI 时打开。关掉工作台后 `openContainer` 退回 `ContainerPlayer`（确实 `extends MITEContainerCrafting`，`instanceof` 会过），但那是同样已清空的 2x2。故 `/polymorph conflicts` 恒报「无冲突」，`/polymorph select` 恒因候选集为空而失败。
+
+**修法**：新增 `core/CandidateSnapshot.java`（每玩家最近一次**非空**候选快照）。
+- redirect 在 `!world.isRemote` 分支写快照（客户端也跑该方法，单人模式同 JVM，两端都写会互相污染）
+- **空候选不覆盖快照** —— 这一条是承重的：`onContainerClosed` 里 `setInventorySlotContents` 会再触发一次 `onCraftMatrixChanged`，若允许覆盖，刚关界面快照就没了
+- 命令走 `resolveCandidates`：活矩阵优先，为空则回落快照
+- `onPlayerLoggedOut` 里清理，与 `SelectionStore.clear` / `clearRateState` 同处
+
+`select` 仍走 `RecipeSelectionHandler.select`，**安全校验链一条未减**（指纹复验查的是配方表而非活矩阵，空矩阵下正常通过）。
+
+### 6.1 验收流程
+
 ```bash
 ./gradlew runClient    # 或 runServer
 ```
 
-进游戏后：
-- `/polymorph conflicts` 列出当前矩阵的候选
-- `/polymorph select <n>` 切换选择
+建议开创造模式（第 2 步材料会掉地上，稀有材料反复验很麻烦）：
+
+1. 开工作台，摆出**有冲突**的材料（同一组输入匹配多条配方）
+2. 关界面 —— 材料掉地上是**预期行为**，不是 bug
+3. `/polymorph conflicts` → 应列出第 1 步的候选（读的是快照）
+4. `/polymorph select <n>` → 切换选择
+5. 重新开工作台，**摆回同样的材料** → 观察结果槽是否为第 4 步选中的那条
+
+第 5 步同时验了 PLAN.md §2.2c 的「选择持久化 + 每次重新解析」——这正是原本最难验的一条。
 
 命令权限已验证为 **0**（`CommandBase.canCommandSenderUseCommand` 字节码确认会把 `getRequiredPermissionLevel()` 返回值传给 `ICommandSender.canCommandSenderUseCommand(int, String)`），不会被 OP/作弊开关卡住。
 
@@ -190,7 +259,46 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 
 ## 8. 下一步建议顺序
 
-1. **补网络包安全审核**（§3 的空白，唯一未审维度，含 BLOCKER 级风险点）
-2. **实机行为验收**（§6，需人操作）
-3. 落地上述两步发现的问题
-4. 开工阶段 C：客户端 UI。注意 PLAN.md §3 的硬性前置——`Gui.drawRect` 顶点 z 恒为 0 且 TAIL 时 `GL_DEPTH_TEST` 已开，**绘制前必须 `glDisable(GL_DEPTH_TEST)`**，否则控件完全不可见；进出各 `glColor4f(1,1,1,1)`；点击必须三方法齐拦（`mouseClicked`/`mouseMovedOrUp`/`mouseClickMove`）用吞噬闩锁；候选栏用**分页**而非 `glScissor` 滚动（§2.3d 第 5 点已决定，可省掉整条裁剪复杂度）
+1. ~~补网络包安全审核~~ **已完成，见 §3.1。** 三个维度全部清零，1 处真实缺陷已修，编译已复验（`:compileJava` 实际执行，非缓存）
+2. ~~补 EMI 兼容规格~~ **已完成，见 §9 与 `08-emi-integration.md`。**
+3. ~~实机行为验收~~ **已完成（2026-08-09，用户跑通）。** 阶段 C 闸门已清。修复过的验收入口（§6.0 的 `CandidateSnapshot`）实证有效
+4. **← 当前位置**：开工阶段 C，客户端 UI + EMI 集成，任务书 `task-phase-c.md`。硬性前置摘要：
+   - `Gui.drawRect` 顶点 z 恒为 0 且 TAIL 时 `GL_DEPTH_TEST` 已开 → **绘制前必须 `glDisable(GL_DEPTH_TEST)`**，否则控件完全不可见；进出各 `glColor4f(1,1,1,1)`
+   - 点击三方法齐拦（`mouseClicked`/`mouseMovedOrUp`/`mouseClickMove`）用吞噬闩锁，**复位放 `initGui`**（EMI 会 cancel `onGuiClosed`，见 §9）
+   - 候选栏用**分页**而非 `glScissor` 滚动（PLAN.md §2.3d 第 5 点已决定，整条裁剪复杂度已从 PLAN.md 删除）
+   - 滚轮须守卫**指针在候选栏矩形内**（与源 mod 的有意差异，EMI 兼容所迫，见 §9）
+   - 只用 **ASCII 字面量**（dev 缺 `font/` 目录，CJK 抛 AIOOBE）
+   - 结果槽坐标**动态定位**（`Slot.xDisplayPosition/yDisplayPosition`，均 public），不用硬编码表
+
+---
+
+## 9. EMI（retroEMI）兼容结论（本轮新增）
+
+完整规格见 **`08-emi-integration.md`**。此前全部文档对 EMI 零规格——`PLAN.md` 只有一行「1.6.4 有 EMI，只移植 EMI」，且 `build.gradle` 无依赖、`run/mods/` 为空。
+
+**证据基础**：对 maven 发布产物 `com.github.MinecraftIsTooEasy:EMI:1.1.27` 做 javap，非读 `retroEMI-MITE-master/` 源码。产物即运行时真值。
+
+| # | 结论 | 影响 |
+|---|---|---|
+| 1 | EMI `CraftingManagerMixin` **只加 accessor 接口**（`getRecipes()`），零 Inject/Redirect/Overwrite | ✅ **不改配方表 → 全局索引 + 输出指纹方案安全**。最需确认的一条，结论是好的 |
+| 2 | EMI 注入 `drawScreen` 的 **INVOKE 点**（`drawGuiContainerBackgroundLayer` / `ForegroundLayer`），非 TAIL | ✅ Polymorph 的 TAIL 在其后 → 控件画在 EMI 之上，无层级冲突 |
+| 3 | EMI `GuiScreenMixin` 在 `handleMouseInput` **HEAD + cancellable** 注入；仅当 `EmiScreenManager.mouseScrolled` 返 true 才 cancel；**全类零 `Mouse.next()`** | ⚠️ 与 PLAN.md 滚轮方案同一位置。事件未被消费仍可读，但指针在 EMI 面板上时 EMI 先吃掉 → **已决定滚轮只在候选栏内响应** |
+| 4 | EMI 在 `onGuiClosed` **HEAD + cancellable** 注入，打开 EMI 配方屏时 cancel 以保持容器存活 | ⚠️ **Polymorph 挂 `onGuiClosed` 的清理不执行** → 闩锁带「已吞」状态残留 → 后续点击被静默吞掉。**已决定复位改到 `initGui` TAIL** |
+
+**集成不需要 id 映射**（与源 mod 的架构差异）：`EmiRecipe` 只有 `getId()`，`EmiCraftingRecipe` 不持有 `IRecipe`，`VanillaPlugin.addRecipeSafe` 的 `IRecipe` 参数只用于异常日志，索引未编入 id。→ 无反查路径，**但也不需要**：填充后 `onCraftMatrixChanged` 必然触发，按已落地的**输出指纹**在候选集认领即可。挂钩点 `EmiRecipeFiller.performFill(EmiRecipe, GuiContainer, EmiFillAction, int)` 是 public static。
+
+**软依赖形态**：`fml.mod.json` 的 `depends` **不含 emi**；`build.gradle` 用 `compileOnly` + `localRuntime`（已接线并复验 `./gradlew build` 通过）。EMI 缺席时集成层整体跳过。
+
+**待办**：EMI 的 `ShapedRecipesMixin` / `ShapelessRecipesMixin` / `IRecipeMixin` 是否改 `matches()` **本轮未验**。若改，PLAN.md §2.1「两端枚举一致性」前提需重验。列为阶段 C 前置抽验项。
+
+---
+
+## 10. 本轮修正的两处缺陷
+
+### 10.1 许可证不一致（合规项，已修）
+
+源 mod 是 **LGPL-3.0**，`fml.mod.json` 已正确声明 `LGPL-3.0-or-later`，但仓库根 `LICENSE` 原为模板残留的 **CC0 1.0**，而 `build.gradle` 的 `jar { from("LICENSE") }` 会把它打进发布产物 → 派生作品带错许可证文件。已换为 LGPL-3.0 全文。
+
+### 10.2 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
+
+R4 的 javap 片段用**分层命名空间**（`net.minecraft.client.gui.GuiButton`、`net.minecraft.client.audio.SoundManager`），正是 §7 坑 1 记的错 jar 问题。抽验 `GuiButton.setClickedSound` —— 扁平面下**确实存在**（`playClickedSound(net.minecraft.SoundManager)`），故 R4 **结论对、命名空间引用错**。已在 R4 顶部加警示：其余条目沿用前须逐条对 `.port/mitejar.txt` 复验。

@@ -1,3 +1,11 @@
+> ⚠️ **本文证据基础可疑，沿用前须逐条复验。**
+>
+> 下文 javap 片段使用**分层命名空间**（`net.minecraft.client.gui.GuiButton`、`net.minecraft.client.audio.SoundManager`），与编译面的**扁平命名空间**不符 —— 这正是 `HANDOFF.md §7 坑 1` 记录的「错 jar」问题（`mite-named.jar` 是分层的，与编译面不符）。
+>
+> 抽验结果：`GuiButton.setClickedSound` 在扁平面下**确实存在**（`net.minecraft.GuiButton.setClickedSound(String,float,float)`、`playClickedSound(net.minecraft.SoundManager)`），故本文**结论对、命名空间引用错**。但其余条目未逐条复验，引用前请对 `.port/mitejar.txt` 的权威 jar 自行 javap。
+>
+> 另：第 2 条「滚轮不要求指针悬停」**已被撤销**，改为要求指针在候选栏矩形内（EMI 兼容所迫，见 `08-emi-integration.md §1 事实 3`）。
+
 **Q1**
 
 以下是确认被静默丢掉的用户可见行为：

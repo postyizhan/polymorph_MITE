@@ -49,7 +49,8 @@ javap -p -c -classpath "$MITEJAR" net.minecraft.CraftingManager
 | 熔炉冲突选择 | **不移植** | `FurnaceRecipes.smeltingList` 是 `Map<Integer,ItemStack>`，同一 itemID 只能有一个结果，`addSmelting` 用 `Map.put` 覆盖。原生无冲突可言 |
 | 锻造台 | **不移植** | MITE 无 Smithing 类 |
 | Crafter 自动工作台 | **不移植** | MITE 无 Crafter 类 |
-| JEI / EMI / REI / FastWorkbench 集成 | **移植** | 1.6.4 有 EMI，只移植 EMI |
+| JEI / REI / FastWorkbench 集成 | **不移植** | 1.6.4 无对应 mod |
+| EMI（retroEMI-MITE）集成 | **移植，软依赖** | 完整规格见 `08-emi-integration.md`（含四项 javap 实证的兼容面定性）。挂钩点 `EmiRecipeFiller.performFill`，按输出指纹认领候选，**不需要源 mod 的 id 暂存与握手包机制**。放阶段 C |
 | `/polymorph conflicts` + `/polymorph select <n>` 命令 | **移植，且提前到阶段 B（必做）** | `Handlers.Command` 可用。阶段 B 需要它作为唯一触发入口才能行为验收，见 §5 阶段 B 第 5 步 |
 | 教程覆盖层 TutorialOverlay | **不移植** | 原 mod 中该类无任何调用点，是死代码 |
 | 固定面板 pinSelector | **不移植** | 原 mod 中配置项无调用点，是死代码 |
@@ -260,7 +261,9 @@ public boolean       is_experience_cost_exempt;
 
 **6. 按钮点击音效**。`GuiButton` 在扁平命名空间下确有 `setClickedSound(String,float,float)` 与 `playClickedSound(SoundManager)`（已 javap 复验）。低成本，阶段 D 采纳。
 
-**7. 滚轮不要求指针悬停在候选栏上**（只要面板展开，屏幕任意位置生效）。与 §3 的滚轮方案一致，仅需注意守卫条件是「面板已展开」而非「指针在控件内」。
+**7. 滚轮不要求指针悬停在候选栏上**（只要面板展开，屏幕任意位置生效）。
+
+**～～采纳～～ → 已撤销，改为「指针需在候选栏矩形内」**（EMI 兼容审核后修正）。源 mod 该设计的前提是没有第二个滚轮消费者；EMI 在 `GuiScreen.handleMouseInput` HEAD **cancellable** 注入，指针在其面板上时会先消费滚轮，保留原行为将导致翻页「有时生效有时不生效」。守卫条件为「面板已展开 **且** 指针在候选栏内」。详见 `08-emi-integration.md §1 事实 3`。这是与源 mod 的**有意行为差异**。
 
 ### 2.4 强制结果槽刷新
 
@@ -347,9 +350,9 @@ Handlers.Initialization.register(IInitializationListener)
 | 绘制悬浮控件 | `GuiContainer.drawScreen(IIF)V` `@At("TAIL")` |
 | ~~保证在 MITE debuff 面板之上~~ | ~~另加 `InventoryEffectRenderer.drawScreen(IIF)V` TAIL~~ **已否决**，见本节末「层级方案修正」——只用 `GuiContainer` 单点 |
 | 吞掉点击 | `GuiContainer.mouseClicked(III)V` `@At("HEAD")` + `cancellable` |
-| 滚轮 | `GuiScreen.handleMouseInput()V` `@At("HEAD")`，读 `Mouse.getEventDWheel()`（原版丢弃了它，但 LWJGL 事件仍有效；**不要**调 `Mouse.next()`） |
-| 初始化 | `GuiContainer.initGui()V` `@At("TAIL")` |
-| 清理 | `GuiContainer.onGuiClosed()V` |
+| 滚轮（**便利项，非主交互**） | `GuiScreen.handleMouseInput()V` `@At("HEAD")`，读 `Mouse.getEventDWheel()`（原版丢弃了它，但 LWJGL 事件仍有效；**不要**调 `Mouse.next()`）。⚠️ **EMI 在同一位置 HEAD cancellable 注入**，须守卫「指针在候选栏矩形内」，见 `08-emi-integration.md §1 事实 3` |
+| 初始化 + **状态复位（承重）** | `GuiContainer.initGui()V` `@At("TAIL")` |
+| 清理（**辅助，不承担正确性**） | `GuiContainer.onGuiClosed()V` —— ⚠️ **EMI 会 cancel 它**（打开 EMI 配方屏时），见 `08-emi-integration.md §1 事实 4` |
 
 `drawScreen` TAIL 时的 GL 状态（已验证）：矩阵已 `glPopMatrix` 回到**绝对屏幕坐标**，`GL_LIGHTING` 开、`GL_DEPTH_TEST` 开、`GL_RESCALE_NORMAL` 开、standard item lighting 开。
 
@@ -360,15 +363,16 @@ Handlers.Initialization.register(IInitializationListener)
 - `Gui.drawRect` 自身会 `glEnable(BLEND)` / `glDisable(TEXTURE_2D)`，退出时留下 **BLEND 关闭、TEXTURE_2D 开启、绑定的还是上一张贴图**。每次 drawRect 后需重设。
 - 退出时必须**精确复现** TAIL 契约状态（LIGHTING 开、DEPTH_TEST 开、RESCALE_NORMAL 开、`enableStandardItemLighting`），因为 `InventoryEffectRenderer` 等子类在 super 返回后还会继续画，它们假设的就是这套状态。
 
-**滚动裁剪**：1.6.4 `GuiContainer` 没有任何裁剪机制（全类 grep `glScissor` 零命中）。候选条滚动需自行 `GL11.glScissor`，注意它工作在**物理像素、原点左下角**，而 GUI 是缩放后逻辑坐标、原点左上角，必须经 `ScaledResolution.getScaleFactor()` 换算：
-```java
-GL11.glScissor(x * f, (sr.getScaledHeight() - (y + h)) * f, w * f, h * f);
-```
+**滚动裁剪 —— 已作废，无需实现**：本节原先规定候选条滚动需自行 `GL11.glScissor` + `ScaledResolution.getScaleFactor()` 换算（物理像素、原点左下角 vs GUI 逻辑坐标、原点左上角）。`§2.3d` 第 5 点已决定**改用分页**（每页 9 项、左右箭头翻页，对齐源 mod），只画当前页天然不出界，**整条裁剪复杂度省掉**。`glScissor` 降级为备选，阶段 C 不实现。
 
-**滚轮方案有原版先例背书**：`GuiContainerCreative.handleMouseInput` 在 `super.handleMouseInput()` 之后调 `Mouse.getEventDWheel()` 并正常工作，反证事件在整个 `handleMouseInput` 生命周期内有效。`Mouse.next()` 只在 `GuiScreen.handleInput()` 里调用，`handleMouseInput` 内不调用。滚轮钩子**不要 cancellable**，并需守卫 `(Object) this instanceof GuiContainer` + 控件已展开，否则会影响聊天框、主菜单、创造模式物品栏。
+**滚轮方案有原版先例背书**：`GuiContainerCreative.handleMouseInput` 在 `super.handleMouseInput()` 之后调 `Mouse.getEventDWheel()` 并正常工作，反证事件在整个 `handleMouseInput` 生命周期内有效。`Mouse.next()` 只在 `GuiScreen.handleInput()` 里调用，`handleMouseInput` 内不调用（**EMI 亦零调用**，已 javap 复验）。滚轮钩子**不要 cancellable**，并需守卫 `(Object) this instanceof GuiContainer` + 控件已展开 + **指针在候选栏矩形内**，否则会影响聊天框、主菜单、创造模式物品栏，以及与 EMI 侧边栏滚动打架。
+
+**与源 mod 的有意差异**：源 mod 的滚轮不要求指针悬停（`§2.3d` 第 7 点原记录），本移植**要求指针在候选栏内**。理由：源 mod 那条设计的前提是没有第二个滚轮消费者，而 EMI 正是第二个。详见 `08-emi-integration.md §1 事实 3`。
 
 **点击拦截必须三方法齐拦**（只拦 `mouseClicked` 会造成"按下被吞、释放泄漏"）：`GuiScreen.handleMouseInput` 有三条互斥分发路径——`mouseClicked`（按下）、`mouseMovedOrUp`（释放）、`mouseClickMove`（按住移动）。只拦第一条会让后两条照常送进容器，导致 `field_94074_J`（双击标记）残留、`clickedSlot` / `draggedStack` / 拖拽槽集合不复位 → 幽灵槽位操作与容器状态分叉。用一个"吞噬闩锁"记录被吞的 button，三个方法一起按闩锁 cancel，`initGui` / `onGuiClosed` 里复位。
 touchscreen 模式下 `handleMouseInput` 用 `field_92018_d` 计数器提前 return，`mouseClicked` 根本不被调用 → 该模式下选择器无法点击，声明为不支持。
+
+**闩锁复位位置修正（EMI 兼容所迫）**：闩锁复位**以 `initGui` TAIL 为准**，不能只靠 `onGuiClosed`。EMI 在 `onGuiClosed` HEAD cancellable 注入，玩家从容器界面打开 EMI 配方屏时会 cancel 掉它以保持容器存活 → 复位不执行 → 闩锁带「已吞」状态残留回原界面 → 后续点击被静默吞掉。`initGui` 每次界面重建必调，且 EMI 在此处的注入不 cancel。详见 `08-emi-integration.md §1 事实 4`。
 
 **层级方案修正**：`GuiContainer.drawScreen` TAIL 位于 `InventoryEffectRenderer` 的 debuff 面板之前；而 `GuiInventory extends InventoryEffectRenderer` 且 override 了 `drawScreen`，会在 `super.drawScreen` 之后再画 `drawProfessionsTooltip`（已验证 offset 16 调 super、offset 28 调 tooltip）。这恰好是本 mod 要支持的 2x2 界面。所以"追 TAIL"需要多个 mixin 且第三方再加一层就破。
 
@@ -393,14 +397,40 @@ accessible field  net/minecraft/GuiScreen fontRenderer Lnet/minecraft/FontRender
 
 画 ItemStack 用 `RenderHelper.enableGUIStandardItemLighting()`（不是 `enableStandardItemLighting`）+ `RenderItem.renderItemAndEffectIntoGUI` + `renderItemOverlayIntoGUI`，`zLevel` 设 200 再复位。
 
+两个方法的**完整签名与依赖**（原计划未给，已 javap 复验）：
+
+```java
+RenderItem.renderItemAndEffectIntoGUI(FontRenderer, TextureManager, ItemStack, int x, int y)
+RenderItem.renderItemOverlayIntoGUI (FontRenderer, TextureManager, ItemStack, int x, int y)
+RenderItem.renderItemOverlayIntoGUI (FontRenderer, TextureManager, ItemStack, int x, int y, String)
+```
+
+`TextureManager` 从 `Minecraft.getMinecraft().getTextureManager()` 取（public，已验证）。`FontRenderer` 走 accesswidener 放开的 `GuiScreen.fontRenderer`（语义上是 GUI 的字体，优于 `Minecraft.fontRenderer`）。`RenderItem` 实例即 `GuiContainer.itemRenderer` —— 注意它是 **`protected static`**，按静态字段访问。
+
 tooltip 用 3 参数 `drawItemStackTooltip(stack, mouseX, mouseY)`。**不要**用 4 参数重载传伪造 slot——它含 MITE 合成专用逻辑（会强转 `SlotCrafting` 并改 `crafting_result_shown_but_prevented`）。
 
-### 结果槽屏幕坐标（已验证）
+### 结果槽屏幕坐标 —— 改为动态定位（修正原硬编码方案）
+
+**决定：运行期从 `Slot` 读，不用硬编码表。** 已 javap 复验三者均为 public：
+
+```
+net.minecraft.Slot       public int xDisplayPosition;  public int yDisplayPosition;
+net.minecraft.Container  public java.util.List inventorySlots;
+net.minecraft.SlotCrafting extends Slot          （遍历 inventorySlots 找 instanceof SlotCrafting）
+```
+
+绝对屏幕坐标 = `guiLeft + slot.xDisplayPosition`、`guiTop + slot.yDisplayPosition`。
+
+好处：一套代码覆盖工作台与背包 2x2 两个容器，且第三方 mod 改布局时不失效。
+
+下表为**预期值，仅作实机断言参考**，不写进代码：
 
 ```
 ContainerWorkbench  SlotCrafting  x=124  y=35
 ContainerPlayer     SlotCrafting  x=144  y=36
 ```
+
+**`guiLeft` / `guiTop` 的取得方式（原计划缺失）**：两者是 `GuiContainer` 的 `protected int`，**不在 accesswidener 三条目内**。静态渲染类不能直接访问 → 由 mixin 用 `@Shadow` 读出后**当参数传入** `SelectorRenderer`。不要为此扩 accesswidener（mixin 内 `@Shadow` 无需 AW，见 `§4` 末）。
 
 ### 资源与本地化
 
@@ -435,17 +465,21 @@ src/main/java/com/github/postyizhan/polymorph/
     RecipeCandidateFinder.java        # 枚举器：遍历 getRecipeList()
     RecipeSelection.java              # 单个容器的选择状态
     SelectionStore.java               # 服务端：ServerPlayer → RecipeSelection
-    ClientSelectionState.java         # 客户端：当前界面的候选列表 + 选中项
+    ClientSelectionState.java         # 客户端：当前界面的候选列表 + 选中项（仅客户端引用）
+    ClientSelectionBridge.java        # 共通接口：S2C apply() 经此改客户端状态，见 §4b 第 3 条
   network/
     PolymorphPackets.java             # channel 常量 + 注册
     C2SSelectRecipe.java             # {windowId, recipeIndex, outItemId, outSubtype, outStackSize}
-    S2CConfirmSelection.java         # {windowId, recipeIndex, outItemId, outSubtype, outStackSize}
+    S2CConfirmSelection.java         # 同上；recipeIndex == -1 为哨兵，表示「清除选择」（见 §7 结案项）
   client/gui/
     SelectorRenderer.java            # 普通静态类：绘制 + 命中测试（非 mixin，见 §3 GUI 节）
+  integration/emi/                   # 可选，EMI 缺席时整体跳过。规格见 08-emi-integration.md
+    EmiRecipeFillerMixin.java        # @Inject performFill，按输出指纹认领候选
   mixin/
     MITEContainerCraftingMixin.java  # @Redirect findMatchingRecipe + @Shadow previous_crafting_result
-    GuiContainerMixin.java           # drawScreen TAIL / 三方法点击吞噬 / initGui / onGuiClosed
-    GuiScreenMixin.java              # handleMouseInput HEAD（滚轮，不 cancellable）
+    GuiContainerMixin.java           # drawScreen TAIL / 三方法点击吞噬 / initGui（复位承重）/ onGuiClosed（辅助）
+                                     # 另需 @Shadow guiLeft / guiTop 传给 SelectorRenderer
+    GuiScreenMixin.java              # handleMouseInput HEAD（滚轮，不 cancellable，须守卫指针在候选栏内）
   config/
     PolymorphConfig.java
 
@@ -539,16 +573,22 @@ org/lwjgl/** 类                       HDS 内 602 个
 3. `MITEContainerCraftingMixin`：`@Redirect` `findMatchingRecipe`，redirect 侧完整复验链（2.2b 第 9-14 项），`@Shadow private previous_crafting_result` 置 null 强制刷新。
 4. `C2SSelectRecipe` **与** `S2CConfirmSelection` 一起实现（请求-确认对不拆阶段），含包侧校验链（2.2b 第 1-8 项）、`try/catch Throwable`、速率限制。
 5. **`/polymorph conflicts` + `/polymorph select <n>` 命令**（从阶段 D 提前）——阶段 B 必须有触发入口，否则代码是死的、无法行为验收。这段代码阶段 D 本来也要写，不是额外成本。
+   - **必须配 `CandidateSnapshot`（每玩家最近一次非空候选快照），否则该入口走不通**：`MITEContainerCrafting.onContainerClosed` 会 `clearCrafting()` 并把 `craft_matrix` 全部槽位 `dropPlayerItem`（`ContainerPlayer` 不 override，2x2 同此），而聊天框只能在无 GUI 时打开 → 能打字时矩阵必然为空。redirect 在 `!world.isRemote` 时写快照、**空候选不覆盖**，命令活矩阵优先、为空回落快照。详见 `HANDOFF.md §6.0`。
 6. `Handlers.PlayerEvent.onPlayerLoggedOut` 清理。
 7. 验收：`./gradlew build` + **用命令端到端跑通选择往返**（含结果槽强制刷新、连续合成不掉选择）+ 交叉审核。
 
 ### 阶段 C：客户端 UI
-1. `ClientSelectionState`：本地枚举候选。
-2. `SelectorRenderer`（普通静态类，非 mixin）：按钮 + 候选条 + 高亮 + 滚动裁剪 + tooltip，纯代码绘制，严格遵守 GL 进出序列。
-3. `GuiContainerMixin` 单点 TAIL 转发 + 三方法点击吞噬闩锁 + `GuiScreenMixin` 滚轮。
-4. 客户端收到 `S2CConfirmSelection` 后强制刷新本地结果槽。
-5. `Handlers.Connection.onClientQuit` 清理。
-6. 验收：`./gradlew build` + 客户端实机 + 专用服冒烟 + 交叉审核（GL 状态泄漏、点击边界、侧别隔离）。
+
+**前置闸门（已决定）**：阶段 B 的**实机行为验收必须先通过**才开工本阶段的代码实现。UI 建在未验证的 redirect 核心上返工成本高。任务书见 `task-phase-c.md`。
+
+1. `ClientSelectionState`：本地枚举候选。`ClientSelectionBridge` 共通接口接线（`S2CConfirmSelection.apply()` 不得直接引用客户端类型，见 §4b 第 3 条）。
+2. `SelectorRenderer`（普通静态类，非 mixin）：按钮 + 候选条（**每页 9 项 + 左右箭头分页，非滚动裁剪**）+ 高亮 + tooltip，纯代码绘制，严格遵守 GL 进出序列。结果槽坐标**动态定位**（见 §3「结果槽屏幕坐标」）。
+   - **只能用 ASCII 字面量**：dev 资源缓存缺整个 `font/` 目录，CJK codepoint 会撞 256 长 `charWidth` 数组抛 AIOOBE（`build.gradle:75-82` 注释已实证）。中文文案留到阶段 D 且**无法在 dev 验收**。
+3. `GuiContainerMixin` 单点 TAIL 转发 + 三方法点击吞噬闩锁（**复位放 `initGui` TAIL**）+ `@Shadow guiLeft/guiTop` 传参 + `GuiScreenMixin` 滚轮（**守卫指针在候选栏内**）。
+4. 客户端收到 `S2CConfirmSelection` 后强制刷新本地结果槽；**乐观更新 + 拒绝回滚**（`recipeIndex == -1` 哨兵，见 §7 结案项）。
+5. `Handlers.Connection.onClientQuit` 清理 —— 监听 `IConnectionListener`（四方法均 `default`，只 override `onClientQuit`），因参数是客户端类型 `NetClientHandler`，**注册必须放 `PolymorphClient`**。
+6. **EMI 集成**（软依赖）：`EmiRecipeFillerMixin` 挂 `EmiRecipeFiller.performFill`，按输出指纹认领候选。完整规格与 5 项验收见 `08-emi-integration.md`。前置：`build.gradle` 加 EMI `compileOnly` + `localRuntime`（当前 `run/mods/` 为空，EMI 集成无法验收）。
+7. 验收：`./gradlew build` + 客户端实机 + 专用服冒烟 + `08-emi-integration.md §4` 五项 EMI 验收 + 交叉审核（GL 状态泄漏、点击边界、侧别隔离）。
 
 ### 阶段 D：打磨（可选）
 1. 本地化 JSON（en_US / zh_CN）。
@@ -557,6 +597,14 @@ org/lwjgl/** 类                       HDS 内 602 个
 4. 客户端配置项。
 
 每阶段结束：`./gradlew build` + 派 `polymorph.port-reviewer`（Claude 家族）交叉审核，主代理汇总后统一落地修改。
+
+### 测试策略：明确豁免 80% 覆盖率（已决定）
+
+项目 `./gradlew build` 报 `:test NO-SOURCE`，与通用规则的 80% 覆盖率要求冲突。**决定：以「字节码复验 + 实机验收」替代覆盖率闸门，不搭测试框架。**
+
+理由：本 mod 整个表面与游戏 jar 字节码耦合（`CraftingManager` / `MITEContainerCrafting` / `GuiContainer` / RIC 网络层），单测需重度 mock 这些类，极易 mock 到失真——测试通过而实际行为错，比没有测试更危险。已实施的替代保障：每条 API 断言对权威 jar `javap` 逐条复验（见 `05/06/07-*-verified.md`）、三维度交叉审核、阶段验收含实机跑通。
+
+此豁免为本项目专属，不推广。
 
 ---
 
@@ -581,7 +629,12 @@ org/lwjgl/** 类                       HDS 内 602 个
 | HIGH | 手工构造 `CraftingResult` 会丢 skillsets → 绕过技能限制 | 必须用 recipe 自己的 `getCraftingResult()` |
 | MEDIUM | `canInteractWith` 不验 → 玩家走远/挖掉工作台仍可远程操控 | 包侧校验第 4 项 |
 | MEDIUM | 只比 windowId 不安全（小整数循环递增会撞） | 先 `instanceof MITEContainerCrafting`，windowId 仅用于丢陈旧包 |
-| MEDIUM | 1.6.4 无裁剪机制，滚动列表会画出界 | 自行 `glScissor` + `ScaledResolution` 换算 |
+| ~~MEDIUM~~ | ~~1.6.4 无裁剪机制，滚动列表会画出界~~ **已消解**：改分页后不存在越界（§2.3d 第 5 点） | 每页 9 项 + 左右箭头，只画当前页 |
+| MAJOR | **EMI 会 cancel `onGuiClosed`**（打开 EMI 配方屏时）→ 吞噬闩锁带「已吞」状态残留 → 后续点击被静默吞掉 | 闩锁复位以 `initGui` TAIL 为准（`08-emi-integration.md §1 事实 4`） |
+| MEDIUM | **EMI 在 `handleMouseInput` HEAD cancellable 注入**，指针在其面板上时先吃掉滚轮 → Polymorph 翻页失效 | 滚轮只在候选栏矩形内响应；分页箭头为主交互（`08-emi-integration.md §1 事实 3`） |
+| MEDIUM | EMI 的 `ShapedRecipesMixin` / `ShapelessRecipesMixin` / `IRecipeMixin` 是否改 `matches()` **未验** —— 若改，§2.1 两端枚举一致性前提需重验 | 阶段 C 前抽验这三个 mixin 的注入类型 |
+| LOW | EMI 缺席时集成层 mixin apply 失败 → 整个 mod 起不来 | 软依赖：独立 mixin config + 条件加载，`fml.mod.json` 的 `depends` **不含 emi** |
+| LOW | dev 资源缓存缺整个 `font/` 目录，CJK 撞 256 长 `charWidth` 数组抛 AIOOBE | 阶段 C 纯 ASCII 字面量；`zh_CN.json` 留阶段 D 且不在 dev 验收 |
 | MEDIUM | 第三方 mod 可能也注入 `findMatchingRecipe` / 改注册顺序 | `@Redirect` 限定在 `MITEContainerCrafting` 内，不改全局方法 |
 | MEDIUM | 控件可能被 debuff 面板 / professions tooltip 遮挡 | 单点 TAIL + 控件位置避开这些区域（已接受的权衡） |
 | LOW | touchscreen 模式下选择器无法点击 | 声明不支持 |
@@ -604,6 +657,11 @@ org/lwjgl/** 类                       HDS 内 602 个
 - `drawItemStackTooltip(ItemStack,int,int,Slot)` 对 `slot == null` 是否全路径 null 安全。3 参重载确实传 `aconst_null`（已验证），但未逐行核对 4 参版本内部每次解引用。原版自身在 `theSlot == null` 时不会走到这里，null 路径可能是冷路径。
 - ~~速率限制的具体阈值~~ **已定标，不再是未知项**：`CraftingManager` 内 `addRecipe`/`addShapelessRecipe` 调用点共 **109 处**（含循环注册，实际条数为数百量级）。全表 `matches()` 枚举在主线程的成本可忽略。故速率限制防的不是枚举本身，而是 `onCraftMatrixChanged` 连带开销与日志刷屏——**每玩家每 tick 2 包**足够，无需实测调参。
 - MITE 技能 / 品质 / 工作台硬度不影响 `matches()`（已确认），但影响能否拾取。UI 是否应标记"技能不足"待实机确认。
+- ~~拒绝路径如何通知客户端回滚乐观更新~~ → **已结案：用 `recipeIndex == -1` 作哨兵表示「清除选择」。**
+
+  `RecipeSelectionHandler.sendCurrentSelection` 在 `current == null` 时静默 return（`:86-88`）。阶段 B 时这只是 LOW（客户端无乐观更新，redirect 每次全量复验），但 §2.3d 第 3 点采纳乐观更新后**成为真缺陷**：拒绝路径无回滚包，客户端乐观值永久粘住，UI 与服务端真值长期不一致。
+
+  线协议可行性已 javap 复验：RIC `PacketByteBuf$1.writeVarInt` 用 `iushr`（无符号右移），`-1` 编 5 字节正常终止；`PacketByteBuf$2.readVarInt` 在 `numRead > 5` 才抛 `VarInt too big`，故恰好 5 字节可读回，`-1` **可无损往返**。C2S 侧已有 `recipeIndex < 0` 边界守卫（`RecipeSelectionHandler:34`），哨兵只用于 S2C 方向，不影响入向校验。
 - 第三方 mod 是否真的存在客户端专属或服务端专属的配方注册路径。FML 事件模型不阻止（`fml.mod.json` 的 `environment` 可为 `client`/`server`），但当前无样本举证。指纹方案已覆盖该风险。
 
 ---
