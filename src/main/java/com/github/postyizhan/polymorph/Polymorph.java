@@ -1,6 +1,7 @@
 package com.github.postyizhan.polymorph;
 
 import com.github.postyizhan.polymorph.command.PolymorphCommand;
+import com.github.postyizhan.polymorph.core.CandidateSnapshot;
 import com.github.postyizhan.polymorph.core.SelectionStore;
 import com.github.postyizhan.polymorph.network.PolymorphPackets;
 import com.github.postyizhan.polymorph.network.RecipeSelectionHandler;
@@ -25,6 +26,7 @@ public class Polymorph implements ModInitializer {
             public void onPlayerLoggedOut(moddedmite.rustedironcore.api.event.events.PlayerLoggedOutEvent event) {
                 SelectionStore.clear(event.player(), false);
                 RecipeSelectionHandler.clearRateState(event.player());
+                CandidateSnapshot.clear(event.player());
             }
         });
         LOGGER.info("Polymorph initialized");

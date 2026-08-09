@@ -1,5 +1,6 @@
 package com.github.postyizhan.polymorph.mixin;
 
+import com.github.postyizhan.polymorph.core.CandidateSnapshot;
 import com.github.postyizhan.polymorph.core.CraftingContainerAccess;
 import com.github.postyizhan.polymorph.core.RecipeCandidate;
 import com.github.postyizhan.polymorph.core.RecipeCandidateFinder;
@@ -37,6 +38,12 @@ public abstract class MITEContainerCraftingMixin implements CraftingContainerAcc
         MITEContainerCrafting container = (MITEContainerCrafting) (Object) this;
         RecipeSelection selection = SelectionStore.get(player, world.isRemote);
         List<RecipeCandidate> candidates = RecipeCandidateFinder.find(container, world, selection);
+        // 仅服务端记快照：命令在服务端执行，且客户端也跑本方法（§2.1 两端各自枚举），
+        // 单人模式下两端共享同一 JVM，若客户端也写会互相污染。空候选不覆盖，理由见
+        // CandidateSnapshot 类注释（关界面必然清空矩阵）。
+        if (!world.isRemote) {
+            CandidateSnapshot.record(player, candidates);
+        }
         if (candidates.isEmpty()) {
             return vanillaResult;
         }

@@ -1,5 +1,6 @@
 package com.github.postyizhan.polymorph.command;
 
+import com.github.postyizhan.polymorph.core.CandidateSnapshot;
 import com.github.postyizhan.polymorph.core.RecipeCandidate;
 import com.github.postyizhan.polymorph.core.RecipeCandidateFinder;
 import com.github.postyizhan.polymorph.core.SelectionStore;
@@ -33,8 +34,7 @@ public final class PolymorphCommand extends CommandBase {
             return;
         }
         if (args.length == 0 || args[0].equals("conflicts")) {
-            List<RecipeCandidate> candidates = RecipeCandidateFinder.find(container, player.worldObj,
-                    SelectionStore.get(player, false));
+            List<RecipeCandidate> candidates = resolveCandidates(player, container);
             if (candidates.isEmpty()) {
                 sender.sendChatToPlayer(ChatMessageComponent.createFromText("No matching recipes."));
                 return;
@@ -48,9 +48,8 @@ public final class PolymorphCommand extends CommandBase {
             return;
         }
         if (args[0].equals("select") && args.length >= 2) {
-            int ordinal = parseIntBounded(sender, args[1], 0, 14);
-            List<RecipeCandidate> candidates = RecipeCandidateFinder.find(container, player.worldObj,
-                    SelectionStore.get(player, false));
+            int ordinal = parseIntBounded(sender, args[1], 0, RecipeCandidateFinder.MAX_CANDIDATES - 1);
+            List<RecipeCandidate> candidates = resolveCandidates(player, container);
             if (ordinal >= candidates.size()) {
                 sender.sendChatToPlayer(ChatMessageComponent.createFromText("Recipe index out of range."));
                 return;
@@ -63,6 +62,22 @@ public final class PolymorphCommand extends CommandBase {
             return;
         }
         sender.sendChatToPlayer(ChatMessageComponent.createFromText(getCommandUsage(sender)));
+    }
+
+    /**
+     * 活矩阵优先，为空则回落到快照。
+     *
+     * <p>回落是必需的，不是便利：聊天框只能在无 GUI 时打开，而
+     * MITEContainerCrafting.onContainerClosed 会 clearCrafting() 并把 craft_matrix 全部槽位
+     * dropPlayerItem 掉（ContainerPlayer 不 override，2x2 同此），所以能打字的时候矩阵必然是空的。
+     * 只读活矩阵会让两个子命令恒为空转，阶段 B 无法行为验收。快照由 redirect 在服务端写入，
+     * 详见 CandidateSnapshot。
+     */
+    private static List<RecipeCandidate> resolveCandidates(EntityPlayer player,
+                                                           MITEContainerCrafting container) {
+        List<RecipeCandidate> live = RecipeCandidateFinder.find(container, player.worldObj,
+                SelectionStore.get(player, false));
+        return live.isEmpty() ? CandidateSnapshot.get(player) : live;
     }
 
     @Override
