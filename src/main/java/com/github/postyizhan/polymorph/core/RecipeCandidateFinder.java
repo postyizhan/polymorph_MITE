@@ -28,6 +28,13 @@ public final class RecipeCandidateFinder {
 
         for (int i = 0; i < recipes.size(); i++) {
             IRecipe recipe = (IRecipe) recipes.get(i);
+            // getRecipeOutput() 无非空契约（ShapedRecipes 直接返回字段），且它与下方过滤所查的
+            // getCraftingResult().item_stack 是两个不同字段。输出为 null 的配方根本无法表达为选择指纹,
+            // 跨端既选不中也确认不了，故在此跳过；否则 selectionOf() 会在 redirect 内 NPE,
+            // 而那条路径无 try/catch，异常将传播进 onCraftMatrixChanged。
+            if (recipe.getRecipeOutput() == null) {
+                continue;
+            }
             if (!recipe.matches(container.craft_matrix, world) || container.isRecipeForbidden(recipe)) {
                 continue;
             }

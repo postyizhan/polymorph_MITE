@@ -13,6 +13,8 @@ import net.minecraft.ResourceLocation;
 public record S2CConfirmSelection(int windowId, int recipeIndex, int outItemId, int outSubtype,
                                   int outStackSize) implements Packet {
     public static Packet readPacket(PacketByteBuf buf) {
+        // 承重结构，勿删：RIC 的 NetClientHandlerMixin.handleCustomPayload 同样无异常表,
+        // 且 NetClientHandler.processReadPackets 无兜底。Throwable 外泄即崩客户端。
         try {
             return new S2CConfirmSelection(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
                     buf.readVarInt(), buf.readVarInt());
@@ -32,6 +34,8 @@ public record S2CConfirmSelection(int windowId, int recipeIndex, int outItemId, 
 
     @Override
     public void apply(EntityPlayer player) {
+        // 承重结构，勿删：理由同 readPacket。onCraftMatrixChanged 会走进
+        // MITEContainerCraftingMixin 的 redirect，其内部无 try/catch。
         try {
             if (!(player.openContainer instanceof MITEContainerCrafting container)
                     || container.windowId != windowId) {
