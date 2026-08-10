@@ -152,13 +152,13 @@ EMI 的 `recipe.ShapedRecipesMixin` / `ShapelessRecipesMixin` / `IRecipeMixin` *
 
 ---
 
-## 5. 验收
+## 5. 验收 —— 主干已通过（2026-08-10，用户实机确认「测试可用」）
 
-1. `./gradlew build` 通过（`:compileJava` 实际执行，非缓存）。
-2. **客户端实机**：工作台与背包 2x2 两个界面，控件绘制正常、不串色、点击/释放/拖拽无幽灵槽位、分页箭头正常、tooltip 正常。
-3. **专用服冒烟**：`MITE-HDS.jar` 起一次服，无 `NoClassDefFoundError` / mixin config error（验侧别隔离）。
-4. **`08-emi-integration.md §4` 五项 EMI 验收**（含 EMI 不在场时 mod 正常加载）。
-5. 交叉审核：GL 状态泄漏、点击边界、侧别隔离三个维度。
+1. ✅ `./gradlew build` 通过（`:compileJava` 实际执行，非缓存）。
+2. ✅ **客户端实机**：EMI 在场，控件绘制正常、点击响应正常。经三轮实机才过，两处只有实机才暴露的缺陷见 `HANDOFF.md §10.4`（面板越界撞 EMI 侧边栏）与 `§10.5`（鸭子接口放 mixin 包致启动崩）。
+3. ⬜ **专用服冒烟**：`MITE-HDS.jar` 起一次服，无 `NoClassDefFoundError` / mixin config error（验侧别隔离）。**未跑** —— 客户端跑通不能替代：客户端 JVM 两侧类都在，缺失只在专用服暴露。这是仍可能藏运行期崩溃的主要口子。
+4. 🔶 **`08-emi-integration.md §4` 五项 EMI 验收**：第 1、3 项随主干通过；前置「FML 是否发现 classpath mod」已由启动日志结案；第 2、4、5 项未单独验，逐项标注见该节。
+5. ⬜ 交叉审核：GL 状态泄漏、点击边界、侧别隔离三个维度。
 
 ---
 

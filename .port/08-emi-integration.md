@@ -192,8 +192,8 @@ dev.emi.emi.registry.EmiRecipeFiller
 
 ✅ **已确认：FishModLoader 会发现 classpath 上的 mod，无需手动往 `run/mods/` 丢 jar。** `runClient` 日志的 `Loading 17 mods` 列表含 `emi 1.1.27+1.6.4-MITE+fish`，且 `Selecting config emi.mixins.json` / `Preparing emi.mixins.json (27)` 与 `Preparing polymorph.emi.mixins.json (1)` 均成功 —— 两个 config 都被选中，`@Pseudo` 目标类在场。原先「FML 可能只扫 `run/mods/`」的顾虑不成立。
 
-1. EMI 在场时 Polymorph 控件正常绘制且**在 EMI 之上**，不串色。
-2. 用 EMI 的配方填充按钮填一个**有冲突**的配方 → Polymorph 应自动选中对应配方（按输出指纹认领）。
-3. 从工作台界面打开 EMI 配方屏再返回 → **点击仍正常响应**（验闩锁复位改到 `initGui` 的效果）。
-4. 指针在 EMI 侧边栏上滚轮 → EMI 滚动生效、Polymorph 不翻页；指针在候选栏内滚轮 → Polymorph 翻页生效。
-5. **EMI 不在场时** mod 正常加载、选择器正常工作（验软依赖）。
+1. ✅ EMI 在场时 Polymorph 控件正常绘制且**在 EMI 之上**，不串色。2026-08-10 通过，但**头两轮不通过** —— 面板越界撞侧边栏，成因与修法见 `HANDOFF.md §10.4`。
+2. ⬜ 用 EMI 的配方填充按钮填一个**有冲突**的配方 → Polymorph 应自动选中对应配方（按输出指纹认领）。**未单独验。** `EmiRecipeFillerMixin` 整体 `catch Throwable`，失败会静默退化为「不自动认领」而非崩溃，故不阻塞主干；但这也意味着没验就等于不知道它是否真生效。
+3. ✅ 从工作台界面打开 EMI 配方屏再返回 → **点击仍正常响应**。闩锁复位从 `onGuiClosed` 改到 `initGui` 的决策（本文 §1 事实 4）由此获得实机背书。
+4. ⬜ 指针在 EMI 侧边栏上滚轮 → EMI 滚动生效、Polymorph 不翻页；指针在候选栏内滚轮 → Polymorph 翻页生效。**未单独验。** 滚轮是便利项非主交互（`PLAN.md §3`），守卫已降级为「指针须在候选栏内」，冲突面本就窄。
+5. ⬜ **EMI 不在场时** mod 正常加载、选择器正常工作（验软依赖）。**未验** —— 需临时摘掉 `localRuntime` 的 EMI，或换个无 EMI 的实例。`fml.mod.json` 的 `depends` 不含 emi、`polymorph.emi.mixins.json` 为 `required: false`，两处都按软依赖配好了，但纸面配置不等于验过。
