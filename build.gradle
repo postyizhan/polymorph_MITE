@@ -46,6 +46,12 @@ dependencies {
     // The most basic dependency library mod, with a status similar to Fabric API
     implementation "com.github.MinecraftIsTooEasy:RustedIronCore:1.5.0"
 
+    // EMI（retroEMI-MITE）：可选集成，软依赖。fml.mod.json 的 depends 故意不含 emi,
+    // EMI 缺席时 integration/emi 整体跳过。compileOnly 供集成层编译，localRuntime 供 dev 实机
+    // 验收（缺它则 08-emi-integration.md §4 的五项 EMI 验收无法执行）。
+    compileOnly "com.github.MinecraftIsTooEasy:EMI:1.1.27"
+    localRuntime "com.github.MinecraftIsTooEasy:EMI:1.1.27"
+
     // To add strong dependencies, use "implementation" like above
     // To compile mod integrations(e.g. ModMenu), use "compileOnly"
     // To add mods for running client, use "localRuntime"
@@ -54,12 +60,12 @@ dependencies {
 def fmlResolvedFile = configurations.fml.files.iterator().next()
 
 loom {
-    accessWidenerPath = file("src/main/resources/modid.accesswidener")
+    accessWidenerPath = file("src/main/resources/polymorph.accesswidener")
     mergedMinecraftJar()
     setFML(fmlResolvedFile)
     dependencies.add("mappings", fmlMCPMappings())
     mods {
-        "modid" {
+        "polymorph" {
             sourceSet sourceSets.main
 //            sourceSet sourceSets.client
 //            sourceSet sourceSets.server
@@ -72,6 +78,14 @@ loom {
             String width = project.screen_width
             String height = project.screen_height
             programArgs "--userProperties", "{}", "--username", name, "--session", "a.a.a.a", "--width", width, "--height", height
+            // 强制 JVM locale 为英文。dev 资源缓存缺 font/ 整个目录（glyph_sizes.bin 与
+            // unicode_page_*.png 均无），FontRenderer 的 unicodeFlag 在 lang:en_US 下恒为
+            // false，CJK codepoint 会撞进长度 256 的 charWidth 数组抛 AIOOBE。中文系统
+            // locale 让 DateFormat 在世界选择界面产出含「下午」的时间串，进游戏前即崩。
+            // 此项只影响 dev 运行，不进发布产物。注意 launch.cfg 里不会出现这两个属性:
+            // GenerateDLIConfigTask 只写一份硬编码白名单（fabric.*/log4j.*/java.library.path）,
+            // 不透传用户属性。vmArgs 作用于 runClient(JavaExec) 与 IDE run configuration。
+            vmArgs "-Duser.language=en", "-Duser.country=US"
         }
 //        server {
 //            programArgs "--", ""

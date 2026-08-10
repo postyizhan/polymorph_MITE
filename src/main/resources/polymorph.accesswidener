@@ -1,0 +1,15 @@
+accessWidener v1 named
+
+# SelectorRenderer（普通静态类，非 mixin）需要画 ItemStack。
+# itemRenderer 实为 protected static RenderItem，静态类访问不到，故必须放开。
+accessible field  net/minecraft/GuiContainer itemRenderer Lnet/minecraft/RenderItem;
+
+# 3 参重载。4 参重载含 MITE 合成专用逻辑（会强转 SlotCrafting 并改
+# crafting_result_shown_but_prevented），勿用。
+# tooltip 实际由 GuiContainerMixin 自己调用（mixin 在 GuiContainer 内，protected 天然可达），
+# 此条为冗余保险，便于将来把 tooltip 逻辑外移到静态类。
+accessible method net/minecraft/GuiContainer drawItemStackTooltip (Lnet/minecraft/ItemStack;II)V
+
+# 已移除 GuiScreen.fontRenderer：它是 GuiContainer 的继承成员，从静态类经 GuiContainer
+# 引用会撞编译期访问问题（AW 不作用于编译 classpath 的继承成员解析）。
+# 改用 public 的 Minecraft.fontRenderer，无需 AW。

@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "package": "com.github.postyizhan.polymorph.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "target": "DEFAULT",
+  "minVersion": "0.8.3",
+  "priority": 1500,
+  "mixins": [
+    "MITEContainerCraftingMixin"
+  ],
+  "client": [
+    "GuiContainerMixin",
+    "GuiScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
