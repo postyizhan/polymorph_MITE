@@ -307,7 +307,9 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 
 **已落地到 commit `ae3992c` 为止的六件交付物**，编译通过、产物已核（EMI 零泄漏、两个 mixin config 均在 jar、LGPL 全文随附）。
 
-⚠️ **下表中 `PolymorphConfig.java`、`SelectorGeometry` 的 `maxVisible`、`ClientSelectionState` 的 `visibleSlots`、`GuiOffsetAccess` 的 `xSize`、`/polymorph scan`、`drawStack` 末尾的 `glDisable(GL_DEPTH_TEST)` —— 这些均为设计结论，尚未落盘。** §10.4 的面板越界**仍未修**。
+面板夹取、`visibleSlots`、`GuiOffsetAccess.polymorph$guiWidth()`、`drawStack` 的深度修复已于 `59c361a` 落地（§10.4）。
+
+⚠️ **仍未落盘、仅为设计结论**：`core/PolymorphConfig.java`（客户端配置两开关）、`/polymorph scan`（静态扫配方表找真冲突）、右键候选格选中但不收起。三者都不是阻塞项，阶段 D 再做。
 
 | 文件 | 职责 | 关键约束 |
 |---|---|---|
@@ -329,7 +331,7 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 
 **未定项**：`PolymorphConfig` 的路径 `config/polymorph.properties` 依赖进程工作目录为 `run/`。dev 下成立，发布环境若读写位置不对，改用 `Minecraft.mcDataDir` 拼绝对路径（该字段未经 javap 复验）。
 
-### 10.4 面板越界撞 EMI 侧边栏（实机发现，**待修**）
+### 10.4 面板越界撞 EMI 侧边栏（实机发现，已修于 `59c361a`）
 
 现象：工作台里候选图标被**另一个物品图标**压住一半。
 
