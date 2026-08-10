@@ -52,7 +52,8 @@ public abstract class GuiScreenMixin {
         // 不灵。见 08-emi-integration.md §1 事实 3。
         GuiOffsetAccess offset = (GuiOffsetAccess) this;
         if (!SelectorGeometry.isMouseOverPanel(offset.polymorph$guiLeft(),
-                offset.polymorph$guiTop(), screen.inventorySlots, mouseX, mouseY)) {
+                offset.polymorph$guiTop(), offset.polymorph$guiWidth(), screen.inventorySlots,
+                mouseX, mouseY)) {
             return;
         }
         // 源 mod 语义：scrollY > 0 增大 scrollOffset。

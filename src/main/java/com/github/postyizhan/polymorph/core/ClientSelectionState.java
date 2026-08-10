@@ -28,6 +28,8 @@ public final class ClientSelectionState implements ClientSelectionBridge {
     private int pageOffset;
     /** 被吞掉的鼠标 button，-1 为未吞。三方法（mouseClicked/mouseMovedOrUp/mouseClickMove）共用。 */
     private int swallowedButton = -1;
+    /** 渲染侧按 GUI 宽度回填的实际可视格数，&lt;= 0 表示未回填。见 {@link #visibleSlots()}。 */
+    private int visibleSlots;
 
     private ClientSelectionState() {
     }
@@ -114,11 +116,28 @@ public final class ClientSelectionState implements ClientSelectionBridge {
     }
 
     public boolean canScrollForward() {
-        return pageOffset + PER_PAGE < candidates.size();
+        return pageOffset + visibleSlots() < candidates.size();
+    }
+
+    /**
+     * 实际可视格数。由渲染侧按 GUI 宽度回填 —— 面板可能因 GUI 太窄而放不下 {@link #PER_PAGE}
+     * 格（工作台 xSize 只有 176，9 格要 182）。
+     *
+     * <p>翻页夹取必须用这个值而非 PER_PAGE，否则会出现「箭头说还能翻、翻了却没变化」：
+     * 箭头的可见性由本类算、格子的绘制数由渲染侧算，两者用不同上限就会分叉。
+     */
+    public int visibleSlots() {
+        return visibleSlots > 0 ? Math.min(visibleSlots, PER_PAGE) : PER_PAGE;
+    }
+
+    /** 渲染侧每帧回填，见 {@link #visibleSlots()}。 */
+    public void setVisibleSlots(int count) {
+        visibleSlots = count;
+        clampPage();
     }
 
     private void clampPage() {
-        int max = Math.max(0, candidates.size() - PER_PAGE);
+        int max = Math.max(0, candidates.size() - visibleSlots());
         pageOffset = Math.max(0, Math.min(pageOffset, max));
     }
 
@@ -141,5 +160,6 @@ public final class ClientSelectionState implements ClientSelectionBridge {
         expanded = false;
         pageOffset = 0;
         swallowedButton = -1;
+        visibleSlots = 0;
     }
 }

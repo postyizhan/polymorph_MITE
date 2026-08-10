@@ -30,6 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class GuiContainerMixin implements GuiOffsetAccess {
     @Shadow protected int guiLeft;
     @Shadow protected int guiTop;
+    @Shadow protected int xSize;
     @Shadow public Container inventorySlots;
 
     /** 3 参重载。4 参含 MITE 合成专用逻辑（强转 SlotCrafting 并改 crafting_result_shown_but_prevented）。 */
@@ -45,6 +46,11 @@ public abstract class GuiContainerMixin implements GuiOffsetAccess {
         return this.guiTop;
     }
 
+    @Override
+    public int polymorph$guiWidth() {
+        return this.xSize;
+    }
+
     @Inject(method = "drawScreen", at = @At("TAIL"))
     private void polymorph$drawSelector(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
         if (!(this.inventorySlots instanceof MITEContainerCrafting container)) {
@@ -55,12 +61,13 @@ public abstract class GuiContainerMixin implements GuiOffsetAccess {
             return;
         }
         ClientSelectionState.get().refresh(container, mc.theWorld);
-        SelectorRenderer.render(this.inventorySlots, this.guiLeft, this.guiTop, mouseX, mouseY);
+        SelectorRenderer.render(this.inventorySlots, this.guiLeft, this.guiTop, this.xSize,
+                mouseX, mouseY);
 
         // tooltip 最后画才能盖住候选格。由本 mixin 调而非渲染器——drawItemStackTooltip
         // 是 protected，mixin 在 GuiContainer 内天然可达。
         ItemStack hovered = SelectorRenderer.hoveredStack(this.inventorySlots, this.guiLeft,
-                this.guiTop, mouseX, mouseY);
+                this.guiTop, this.xSize, mouseX, mouseY);
         if (hovered != null) {
             this.drawItemStackTooltip(hovered, mouseX, mouseY);
         }
@@ -72,8 +79,8 @@ public abstract class GuiContainerMixin implements GuiOffsetAccess {
             return;
         }
         ClientSelectionState state = ClientSelectionState.get();
-        int hit = SelectorGeometry.hitTest(this.guiLeft, this.guiTop, this.inventorySlots,
-                mouseX, mouseY);
+        int hit = SelectorGeometry.hitTest(this.guiLeft, this.guiTop, this.xSize,
+                this.inventorySlots, mouseX, mouseY);
 
         if (hit == SelectorGeometry.HIT_TOGGLE) {
             state.toggleExpanded();

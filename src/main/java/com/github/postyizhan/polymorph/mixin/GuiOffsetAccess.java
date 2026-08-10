@@ -11,4 +11,7 @@ public interface GuiOffsetAccess {
     int polymorph$guiLeft();
 
     int polymorph$guiTop();
+
+    /** {@code GuiContainer.xSize}。候选面板须夹进它，否则会撞 EMI 侧边栏（HANDOFF.md §10.4）。 */
+    int polymorph$guiWidth();
 }

@@ -52,22 +52,51 @@ public final class SelectorGeometry {
         return guiTop + slot.yDisplayPosition + (CELL - BUTTON_SIZE) / 2;
     }
 
-    /** 可视项数 = min(候选数, 每页上限)。 */
-    public static int visibleCount(int candidateCount) {
-        return Math.min(candidateCount, ClientSelectionState.PER_PAGE);
+    /** 面板除格子外的固定开销：两侧 padding + 两个箭头。 */
+    private static final int PANEL_CHROME = PANEL_PADDING * 2 + ARROW_WIDTH * 2;
+
+    /**
+     * 可视项数 = min(候选数, 每页上限, **GUI 宽度容得下的格数**)。
+     *
+     * <p>第三个约束是承重的：固定 9 格算出的面板宽 = 9*18 + 2*2 + 2*8 = 182，而
+     * {@code GuiContainer.xSize} 只有 176 —— 面板比 GUI 本身还宽，必然伸出右边界，
+     * 而 EMI 侧边栏就在那里、且在本 mod 的 drawScreen TAIL **之后**绘制，于是候选图标
+     * 被 EMI 的物品图标压住一半。这是绘制顺序问题，关深度、调 zLevel 一概无效。
+     * 见 HANDOFF.md §10.4。
+     *
+     * @param guiWidth {@code GuiContainer.xSize}；传 0 表示未知，退回不限宽的旧行为
+     */
+    public static int visibleCount(int candidateCount, int guiWidth) {
+        int byPage = Math.min(candidateCount, ClientSelectionState.PER_PAGE);
+        if (guiWidth <= 0) {
+            return byPage;
+        }
+        int byWidth = Math.max(1, (guiWidth - PANEL_CHROME) / CELL);
+        return Math.min(byPage, byWidth);
     }
 
-    public static int panelWidth(int candidateCount) {
-        return visibleCount(candidateCount) * CELL + PANEL_PADDING * 2 + ARROW_WIDTH * 2;
+    public static int panelWidth(int candidateCount, int guiWidth) {
+        return visibleCount(candidateCount, guiWidth) * CELL + PANEL_CHROME;
     }
 
     public static int panelHeight() {
         return CELL + PANEL_PADDING * 2;
     }
 
-    /** 候选栏左上角 X。以结果槽为锚点居中，使控件尽量落在 GUI 内。 */
-    public static int panelX(int guiLeft, SlotCrafting slot, int candidateCount) {
-        return guiLeft + slot.xDisplayPosition + CELL / 2 - panelWidth(candidateCount) / 2;
+    /**
+     * 候选栏左上角 X：以结果槽为锚点居中，再**夹进 GUI 横向边界**。
+     *
+     * <p>夹取不是美观问题：伸出右边界会撞上 EMI 侧边栏（它在本 mod 之后绘制），
+     * 见 {@link #visibleCount} 与 HANDOFF.md §10.4。
+     */
+    public static int panelX(int guiLeft, SlotCrafting slot, int candidateCount, int guiWidth) {
+        int width = panelWidth(candidateCount, guiWidth);
+        int centered = guiLeft + slot.xDisplayPosition + CELL / 2 - width / 2;
+        if (guiWidth <= 0) {
+            return centered;
+        }
+        int max = guiLeft + guiWidth - width;
+        return Math.max(guiLeft, Math.min(centered, max));
     }
 
     /** 候选栏左上角 Y。画在结果槽下方，避开 IER 的 debuff 面板与 professions tooltip。 */
@@ -89,8 +118,8 @@ public final class SelectorGeometry {
     }
 
     /** 面板未展开时恒 false。滚轮守卫用（源 mod 不要求悬停，本移植要求，因 EMI 共存）。 */
-    public static boolean isMouseOverPanel(int guiLeft, int guiTop, Container container,
-                                           int mouseX, int mouseY) {
+    public static boolean isMouseOverPanel(int guiLeft, int guiTop, int guiWidth,
+                                           Container container, int mouseX, int mouseY) {
         ClientSelectionState state = ClientSelectionState.get();
         if (!state.expanded() || !state.hasConflict()) {
             return false;
@@ -100,15 +129,16 @@ public final class SelectorGeometry {
             return false;
         }
         int count = state.candidates().size();
-        return inRect(mouseX, mouseY, panelX(guiLeft, slot, count), panelY(guiTop, slot),
-                panelWidth(count), panelHeight());
+        return inRect(mouseX, mouseY, panelX(guiLeft, slot, count, guiWidth),
+                panelY(guiTop, slot), panelWidth(count, guiWidth), panelHeight());
     }
 
     /**
      * 命中测试。返回 {@link #HIT_NONE} / {@link #HIT_TOGGLE} / {@link #HIT_ARROW_BACK} /
      * {@link #HIT_ARROW_FORWARD}，或 >= 0 的候选 ordinal。
      */
-    public static int hitTest(int guiLeft, int guiTop, Container container, int mouseX, int mouseY) {
+    public static int hitTest(int guiLeft, int guiTop, int guiWidth, Container container,
+                              int mouseX, int mouseY) {
         ClientSelectionState state = ClientSelectionState.get();
         if (!state.hasConflict()) {
             return HIT_NONE;
@@ -126,14 +156,14 @@ public final class SelectorGeometry {
         }
 
         int count = state.candidates().size();
-        int px = panelX(guiLeft, slot, count);
+        int px = panelX(guiLeft, slot, count, guiWidth);
         int cy = cellY(panelY(guiTop, slot));
 
         if (state.canScrollBack() && inRect(mouseX, mouseY, px + PANEL_PADDING, cy,
                 ARROW_WIDTH, CELL)) {
             return HIT_ARROW_BACK;
         }
-        int visible = visibleCount(count);
+        int visible = visibleCount(count, guiWidth);
         if (state.canScrollForward() && inRect(mouseX, mouseY, cellX(px, visible), cy,
                 ARROW_WIDTH, CELL)) {
             return HIT_ARROW_FORWARD;

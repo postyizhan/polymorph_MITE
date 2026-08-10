@@ -305,7 +305,9 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 
 ### 10.3 阶段 C 落地清单
 
-**代码全部落地，编译通过，产物已核（EMI 零泄漏、两个 mixin config 均在 jar、LGPL 全文随附）。**
+**已落地到 commit `ae3992c` 为止的六件交付物**，编译通过、产物已核（EMI 零泄漏、两个 mixin config 均在 jar、LGPL 全文随附）。
+
+⚠️ **下表中 `PolymorphConfig.java`、`SelectorGeometry` 的 `maxVisible`、`ClientSelectionState` 的 `visibleSlots`、`GuiOffsetAccess` 的 `xSize`、`/polymorph scan`、`drawStack` 末尾的 `glDisable(GL_DEPTH_TEST)` —— 这些均为设计结论，尚未落盘。** §10.4 的面板越界**仍未修**。
 
 | 文件 | 职责 | 关键约束 |
 |---|---|---|
@@ -327,7 +329,7 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 
 **未定项**：`PolymorphConfig` 的路径 `config/polymorph.properties` 依赖进程工作目录为 `run/`。dev 下成立，发布环境若读写位置不对，改用 `Minecraft.mcDataDir` 拼绝对路径（该字段未经 javap 复验）。
 
-### 10.4 面板越界撞 EMI 侧边栏（实机发现，已修）
+### 10.4 面板越界撞 EMI 侧边栏（实机发现，**待修**）
 
 现象：工作台里候选图标被**另一个物品图标**压住一半。
 

@@ -43,7 +43,7 @@ public final class SelectorRenderer {
      * <p>{@code guiLeft} / {@code guiTop} 由 mixin 用 {@code @Shadow} 读出后传入
      * （两者是 protected int，不在 accesswidener 内，静态类访问不到）。
      */
-    public static void render(Container container, int guiLeft, int guiTop,
+    public static void render(Container container, int guiLeft, int guiTop, int guiWidth,
                               int mouseX, int mouseY) {
         ClientSelectionState state = ClientSelectionState.get();
         if (!state.hasConflict()) {
@@ -53,12 +53,14 @@ public final class SelectorRenderer {
         if (slot == null) {
             return;
         }
+        // 回填实际可视格数，让翻页箭头与绘制用同一个上限。
+        state.setVisibleSlots(SelectorGeometry.visibleCount(state.candidates().size(), guiWidth));
 
         enterGuiState();
         try {
             drawToggleButton(guiLeft, guiTop, slot, state, mouseX, mouseY);
             if (state.expanded()) {
-                drawPanel(guiLeft, guiTop, slot, state, mouseX, mouseY);
+                drawPanel(guiLeft, guiTop, guiWidth, slot, state, mouseX, mouseY);
             }
         } finally {
             // finally 是承重的：中途抛异常若不复原状态，InventoryEffectRenderer 等子类在
@@ -68,13 +70,13 @@ public final class SelectorRenderer {
     }
 
     /** 悬停在某候选格上时返回其 ItemStack，否则 null。供 mixin 画 tooltip。 */
-    public static ItemStack hoveredStack(Container container, int guiLeft, int guiTop,
+    public static ItemStack hoveredStack(Container container, int guiLeft, int guiTop, int guiWidth,
                                          int mouseX, int mouseY) {
         ClientSelectionState state = ClientSelectionState.get();
         if (!state.expanded() || !state.hasConflict()) {
             return null;
         }
-        int hit = SelectorGeometry.hitTest(guiLeft, guiTop, container, mouseX, mouseY);
+        int hit = SelectorGeometry.hitTest(guiLeft, guiTop, guiWidth, container, mouseX, mouseY);
         if (hit < 0 || hit >= state.candidates().size()) {
             return null;
         }
@@ -141,20 +143,19 @@ public final class SelectorRenderer {
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
-    private static void drawPanel(int guiLeft, int guiTop, SlotCrafting slot,
+    private static void drawPanel(int guiLeft, int guiTop, int guiWidth, SlotCrafting slot,
                                   ClientSelectionState state, int mouseX, int mouseY) {
         List<RecipeCandidate> candidates = state.candidates();
         int count = candidates.size();
-        int px = SelectorGeometry.panelX(guiLeft, slot, count);
+        int px = SelectorGeometry.panelX(guiLeft, slot, count, guiWidth);
         int py = SelectorGeometry.panelY(guiTop, slot);
+        int pw = SelectorGeometry.panelWidth(count, guiWidth);
 
-        rect(px, py, SelectorGeometry.panelWidth(count), SelectorGeometry.panelHeight(),
-                COLOR_PANEL_BG);
-        border(px, py, SelectorGeometry.panelWidth(count), SelectorGeometry.panelHeight(),
-                COLOR_BORDER);
+        rect(px, py, pw, SelectorGeometry.panelHeight(), COLOR_PANEL_BG);
+        border(px, py, pw, SelectorGeometry.panelHeight(), COLOR_BORDER);
 
         int cy = SelectorGeometry.cellY(py);
-        int visible = SelectorGeometry.visibleCount(count);
+        int visible = SelectorGeometry.visibleCount(count, guiWidth);
         // 分页而非 glScissor 滚动：只画当前页天然不出界，整条裁剪复杂度可省。
         for (int i = 0; i < visible; i++) {
             int ordinal = state.pageOffset() + i;
@@ -205,6 +206,10 @@ public final class SelectorRenderer {
         GuiContainer.itemRenderer.zLevel = saved;
         RenderHelper.disableStandardItemLighting();
         GL11.glDisable(GL11.GL_LIGHTING);
+        // 必须重新关掉：renderItemAndEffectIntoGUI 内部有两处 glEnable(GL_DEPTH_TEST)
+        // 而无对应 disable（3D 方块模型需要深度）。不关的话，第一个图标之后深度测试就一直
+        // 开着，后续格子的背景与图标层级由深度缓冲决定而非绘制顺序，行为不可预测。
+        GL11.glDisable(GL11.GL_DEPTH_TEST);
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
