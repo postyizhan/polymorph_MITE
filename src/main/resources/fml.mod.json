@@ -22,7 +22,8 @@
     ]
   },
   "mixins": [
-    "polymorph.mixins.json"
+    "polymorph.mixins.json",
+    "polymorph.emi.mixins.json"
   ],
   "depends": {
     "fishmodloader": ">=3.4.0",
