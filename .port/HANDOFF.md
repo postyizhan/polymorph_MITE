@@ -264,10 +264,10 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 1. ~~补网络包安全审核~~ **已完成，见 §3.1。** 三个维度全部清零，1 处真实缺陷已修，编译已复验（`:compileJava` 实际执行，非缓存）
 2. ~~补 EMI 兼容规格~~ **已完成，见 §9 与 `08-emi-integration.md`。**
 3. ~~实机行为验收~~ **已完成（2026-08-09，用户跑通）。** 阶段 C 闸门已清。修复过的验收入口（§6.0 的 `CandidateSnapshot`）实证有效
-4. ~~开工阶段 C~~ **代码已全部落地（2026-08-10），编译通过、产物已核，见 §11。**
+4. ~~开工阶段 C~~ **代码已全部落地（2026-08-10），编译通过、产物已核，见 §10.3。**
 5. ~~阶段 C 实机验收~~ **主干已通过（2026-08-10，用户跑通）。** 三轮才过，缺陷见 §10.4、§10.5
 6. **← 当前位置**：补 C 的剩余验收项。按性价比排序：**专用服冒烟**（唯一可能藏运行期崩溃的口子）→ 三维度交叉审核 → EMI 第 2/4/5 项
-7. 阶段 D（可选打磨）：本地化 JSON、自带贴图、右键选择输出、客户端配置项（`PolymorphConfig`）、`/polymorph scan`
+7. 阶段 D（可选打磨）：本地化 JSON、~~自带贴图~~（**已提前完成，见 §11**）、右键选择输出、客户端配置项（`PolymorphConfig`）、`/polymorph scan`
 
 原阶段 C 硬性前置摘要（实现时已逐条遵守，留档备查）：
    - `Gui.drawRect` 顶点 z 恒为 0 且 TAIL 时 `GL_DEPTH_TEST` 已开 → **绘制前必须 `glDisable(GL_DEPTH_TEST)`**，否则控件完全不可见；进出各 `glColor4f(1,1,1,1)`
@@ -363,3 +363,55 @@ and cannot be referenced directly
 ### 10.6 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
 
 R4 的 javap 片段用**分层命名空间**（`net.minecraft.client.gui.GuiButton`、`net.minecraft.client.audio.SoundManager`），正是 §7 坑 1 记的错 jar 问题。抽验 `GuiButton.setClickedSound` —— 扁平面下**确实存在**（`playClickedSound(net.minecraft.SoundManager)`），故 R4 **结论对、命名空间引用错**。已在 R4 顶部加警示：其余条目沿用前须逐条对 `.port/mitejar.txt` 复验。
+
+---
+
+## 11. 改用上游原始贴图（2026-08-10，用户指令）
+
+用户指令：「改为使用原多态合成的材质 polymorph_plus-26.1.2」。此项原属阶段 D 可选打磨，且
+`task-phase-c.md §6` 曾明令禁止 —— 该禁令已在原处标注被推翻，理由见下「消解的顾虑」。
+
+### 11.1 资产
+
+从 `polymorph_plus-26.1.2/common/src/main/resources/assets/polymorph_plus/textures/gui/sprites/`
+**逐字节**复制 6 张 PNG 到 `src/main/resources/assets/polymorph/textures/gui/sprites/`（`cmp` 六张全通过）。
+上游文件名与子路径原样保留，便于将来对上游 diff。同为 LGPL-3.0，无许可冲突。
+
+| 文件 | 尺寸 | 用途 |
+|---|---|---|
+| `output_button.png` / `_highlighted` | 25×25 | 候选格：未选中 × 常态／悬停 |
+| `current_output.png` / `_highlighted` | 25×25 | 候选格：选中 × 常态／悬停 |
+| `selector_button.png` / `_highlighted` | 16×16 | 开关按钮：常态／悬停 |
+
+IHDR 实读确认全部 depth=8、colortype=6（RGBA8）。
+
+### 11.2 实现要点
+
+- **`SelectorSprites.java`（新增）**：6 个 `ResourceLocation` 常量 + `blit()`。
+  `Gui.drawTexturedModalRect` 的 UV 除数**硬编码为 /256**，对 25px／16px 图不可用 → 改用
+  `Tessellator.instance` 手写归一化 0..1 UV。`blit()` 自行开关 `GL_BLEND`
+  并重置 `glColor4f(1,1,1,1)`：斜面图四角透明，不混合会渲成黑块。
+- **几何与像素同源**：`SelectorGeometry.CELL = SelectorSprites.CELL_PX`、
+  `BUTTON_SIZE = SELECTOR_PX`。1px 边框经非整数缩放即毁，故必须 1:1，靠常量绑定而非人工对数。
+- **四态查表** `cellSprite(selected, hover)` 对齐上游 `OutputWidget.renderWidget`；
+  物品 `+4,+4` 内缩同上游。
+- **箭头仍逐像素绘制**：上游 `SelectionWidget.drawArrow` 也是逐像素；换 `<`／`>` 字形在
+  GUI scale 下与 25px 格子的比例会明显偏小。
+- **面板底色已删**：格子贴图自带斜面边框，紧贴平铺即成工具条；多画一层底会在半透明格角透出杂色。
+
+### 11.3 消解的顾虑（原禁令的依据已不成立）
+
+1. `ResourceLocation` **三参**构造器 `(domain, path, verify)` 传 `verify=false` → 不进
+   `resources_to_verify`，`verifyExistence()` 永不触及，`setErrorMessage` 无从触发。
+2. 资源域 `polymorph` 已在 `Polymorph.java` 注册。`ModResourceManager.addResourcePackDomain`
+   的实现仅 `HashSet.add`（javap 确认），不碰任何客户端类 → 双端入口调用对专用服安全。
+3. retroEMI 在**同平台**用**两参**（带校验）构造器加载 `emi` 域 7 张贴图且正常工作
+   （`EmiRenderHelper.java:37-43`），其 `dash.png` 实为 3×1 —— NPOT 亦无问题。
+
+### 11.4 已核 / 未核
+
+已核：`./gradlew build` 通过；6 张 PNG 与重编 class 均在 jar 内；IHDR 尺寸；
+`Gui.drawRect` 出口状态为 TEXTURE_2D 开、BLEND 关（javap 确认 `3042`/`3553` 调用序），
+与 `blit()` 自管 blend 衔接无冲突。
+
+**未核：实机视觉**。斜面边框清晰度、四态悬停跟手程度、与 EMI 侧边栏并存的观感，都需进游戏开合成台确认。

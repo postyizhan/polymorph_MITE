@@ -1,0 +1,29 @@
+用简体中文输出。只做代码审核，不要修改任何文件。
+
+项目：Minecraft 1.6.4 MITE 模组，FishModLoader 平台。注意三点平台特性：
+- 扁平命名空间：类是 net.minecraft.Gui、net.minecraft.Tessellator，没有 net.minecraft.client.gui.* 分层
+- LWJGL 2 固定管线 OpenGL，无 shader
+- GUI 为 Y 轴向下的正交投影
+
+本次改动：把手绘纯色的配方选择器控件，换成上游 polymorph_plus-26.1.2 的原始 PNG 贴图。
+审核范围 = 当前未提交改动（含未跟踪文件）。先跑 `git status --short` 和
+`git diff`，未跟踪的新文件请直接读取：
+- src/main/java/com/github/postyizhan/polymorph/client/gui/SelectorSprites.java
+- src/main/resources/assets/polymorph/textures/gui/sprites/ 下 6 张 PNG
+
+参考资料（只读，不要改）：上游源码在 polymorph_plus-26.1.2/，同平台先例在 retroEMI-MITE-master/，
+移植决策记录在 .port/HANDOFF.md 与 .port/task-phase-c.md。MITE 反编译可用
+`javap -p -c -cp "$(cat .port/mitejar.txt)" net.minecraft.Gui` 这类命令核实原版行为。
+
+按严重度排序，重点审：
+1. SelectorSprites.blit() 手写的 Tessellator UV：顶点绕序与 UV 朝向是否导致贴图上下颠倒，
+   或被背面剔除剔掉。请对照 javap 出来的 Gui.drawTexturedModalRect 顶点顺序判断，别凭印象。
+2. GL 状态泄漏：blit() 开了 GL_BLEND，退出时是否污染后续绘制（retroEMI 侧边栏在我们之后画）。
+   drawScreen TAIL 的状态契约见 .port/task-phase-c.md 第 42 行附近。
+3. ResourceLocation 三参构造器传 verify=false 是否真能避开 Minecraft.setErrorMessage，
+   且贴图仍能被 SimpleTexture 正常加载（资源域 polymorph 在 Polymorph.java 注册）。
+4. SelectorGeometry 宽度钳制与分页的边界条件：候选数 0 / 1 / 超过可见数，pageOffset 越界。
+5. README.md 与 .port 文档里的事实性断言是否与代码实际一致。
+
+只报真实缺陷，不要风格建议、不要夸奖。每条给出 文件:行号 + 具体失败场景（什么输入/状态导致什么错误结果）。
+若某项查证后确认无问题，一句话说明依据即可。

@@ -167,7 +167,12 @@ EMI 的 `recipe.ShapedRecipesMixin` / `ShapelessRecipesMixin` / `IRecipeMixin` *
 - 不动 `src/` 下阶段 A/B 已落地且已审核的代码，除本文 §1 列出的四处改动。
 - 不修改 `FishModLoader/`、`polymorph_plus-26.1.2/`、`retroEMI-MITE-master/`（只读参考）。
 - 不搭测试框架（`PLAN.md §5` 已明确豁免 80% 覆盖率，理由在该节）。
-- 不引入自带贴图（`ResourceLocation` 缺失资源会触发 `Minecraft.setErrorMessage`）；纯代码绘制，贴图留阶段 D。
+- ~~不引入自带贴图（`ResourceLocation` 缺失资源会触发 `Minecraft.setErrorMessage`）；纯代码绘制，贴图留阶段 D。~~
+  **已被用户指令推翻（2026-08-10）**：改用上游 `polymorph_plus-26.1.2` 原始贴图，实现见
+  `client/gui/SelectorSprites.java`。当初顾虑的 `setErrorMessage` 已消解，依据三条：
+  ① `ResourceLocation` 三参构造器传 `verify=false` 即不进 `resources_to_verify`；
+  ② 资源域 `polymorph` 已在 `Polymorph.java` 注册（`addResourcePackDomain` 仅 `HashSet.add`，服务端安全）；
+  ③ retroEMI 在同平台用**两参**（带校验）构造器加载 `emi` 域贴图且正常工作。
 - 不实现 `glScissor` 滚动。
 - 不为 `guiLeft` / `guiTop` 扩 accesswidener。
 - 不加 EMI 硬依赖。

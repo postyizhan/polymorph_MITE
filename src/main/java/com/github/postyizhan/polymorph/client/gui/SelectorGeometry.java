@@ -13,14 +13,22 @@ import net.minecraft.SlotCrafting;
  * 预期值仅作断言参考：ContainerWorkbench = 124,35；ContainerPlayer = 144,36。
  */
 public final class SelectorGeometry {
-    public static final int CELL = 18;
-    public static final int BUTTON_SIZE = 12;
+    /** 原版槽位间距。锚点计算用它（结果槽自身恒 18px），与候选格尺寸无关。 */
+    public static final int SLOT = 18;
+    /**
+     * 候选格边长 = 贴图原始边长。上游 {@code SelectionWidget.BUTTON_SIZE} 亦为 25。
+     * 不可改小：贴图是 1px 斜面的原版风格按钮，非整数缩放会把斜面糊成脏边。
+     */
+    public static final int CELL = SelectorSprites.CELL_PX;
+    /** 展开/收起按钮边长 = 贴图原始边长。 */
+    public static final int BUTTON_SIZE = SelectorSprites.SELECTOR_PX;
     /** 按钮与结果槽的水平间距。 */
     public static final int BUTTON_GAP = 4;
     /** 候选栏与结果槽的垂直间距。 */
     public static final int PANEL_GAP = 2;
-    public static final int PANEL_PADDING = 2;
-    public static final int ARROW_WIDTH = 8;
+    /** 箭头宽度与格间隙，对齐上游 {@code ARROW_WIDTH} / {@code ARROW_GAP}。 */
+    public static final int ARROW_WIDTH = 5;
+    public static final int ARROW_GAP = 1;
 
     /** hitTest 返回值：未命中。 */
     public static final int HIT_NONE = -1;
@@ -44,21 +52,25 @@ public final class SelectorGeometry {
         return null;
     }
 
+    /**
+     * 按钮锚在结果槽右侧。用 {@link #SLOT} 而非 {@link #CELL} —— 锚点跟的是结果槽（18px），
+     * 候选格变宽不该把按钮推走。
+     */
     public static int buttonX(int guiLeft, SlotCrafting slot) {
-        return guiLeft + slot.xDisplayPosition + CELL + BUTTON_GAP;
+        return guiLeft + slot.xDisplayPosition + SLOT + BUTTON_GAP;
     }
 
     public static int buttonY(int guiTop, SlotCrafting slot) {
-        return guiTop + slot.yDisplayPosition + (CELL - BUTTON_SIZE) / 2;
+        return guiTop + slot.yDisplayPosition + (SLOT - BUTTON_SIZE) / 2;
     }
 
-    /** 面板除格子外的固定开销：两侧 padding + 两个箭头。 */
-    private static final int PANEL_CHROME = PANEL_PADDING * 2 + ARROW_WIDTH * 2;
+    /** 面板除格子外的固定开销：两侧各一个箭头加一道间隙（上游同构）。 */
+    private static final int PANEL_CHROME = (ARROW_WIDTH + ARROW_GAP) * 2;
 
     /**
      * 可视项数 = min(候选数, 每页上限, **GUI 宽度容得下的格数**)。
      *
-     * <p>第三个约束是承重的：固定 9 格算出的面板宽 = 9*18 + 2*2 + 2*8 = 182，而
+     * <p>第三个约束是承重的：上游固定 9 格算出的面板宽 = 9*25 + 12 = 237，而
      * {@code GuiContainer.xSize} 只有 176 —— 面板比 GUI 本身还宽，必然伸出右边界，
      * 而 EMI 侧边栏就在那里、且在本 mod 的 drawScreen TAIL **之后**绘制，于是候选图标
      * 被 EMI 的物品图标压住一半。这是绘制顺序问题，关深度、调 zLevel 一概无效。
@@ -79,8 +91,9 @@ public final class SelectorGeometry {
         return visibleCount(candidateCount, guiWidth) * CELL + PANEL_CHROME;
     }
 
+    /** 面板高 = 一格。上游没有面板背景，格子自带斜面边框，无需额外内衬。 */
     public static int panelHeight() {
-        return CELL + PANEL_PADDING * 2;
+        return CELL;
     }
 
     /**
@@ -91,7 +104,7 @@ public final class SelectorGeometry {
      */
     public static int panelX(int guiLeft, SlotCrafting slot, int candidateCount, int guiWidth) {
         int width = panelWidth(candidateCount, guiWidth);
-        int centered = guiLeft + slot.xDisplayPosition + CELL / 2 - width / 2;
+        int centered = guiLeft + slot.xDisplayPosition + SLOT / 2 - width / 2;
         if (guiWidth <= 0) {
             return centered;
         }
@@ -101,16 +114,27 @@ public final class SelectorGeometry {
 
     /** 候选栏左上角 Y。画在结果槽下方，避开 IER 的 debuff 面板与 professions tooltip。 */
     public static int panelY(int guiTop, SlotCrafting slot) {
-        return guiTop + slot.yDisplayPosition + CELL + PANEL_GAP;
+        return guiTop + slot.yDisplayPosition + SLOT + PANEL_GAP;
     }
 
-    /** 第 i 个可视格（i 为页内序号 0..visibleCount-1）的左上角 X。 */
+    /** 第 i 个可视格（i 为页内序号 0..visibleCount-1）的左上角 X。格子紧贴平铺，无间隙。 */
     public static int cellX(int panelX, int i) {
-        return panelX + PANEL_PADDING + ARROW_WIDTH + i * CELL;
+        return panelX + ARROW_WIDTH + ARROW_GAP + i * CELL;
     }
 
+    /** 面板无内衬，格顶即面板顶。保留此函数是为了让绘制与命中共用同一处定义。 */
     public static int cellY(int panelY) {
-        return panelY + PANEL_PADDING;
+        return panelY;
+    }
+
+    /** 左箭头左上角 X：贴面板左边缘。 */
+    public static int arrowBackX(int panelX) {
+        return panelX;
+    }
+
+    /** 右箭头左上角 X：末格右侧隔一道 {@link #ARROW_GAP}。 */
+    public static int arrowForwardX(int panelX, int visible) {
+        return cellX(panelX, visible) + ARROW_GAP;
     }
 
     public static boolean inRect(int mouseX, int mouseY, int x, int y, int w, int h) {
@@ -159,12 +183,12 @@ public final class SelectorGeometry {
         int px = panelX(guiLeft, slot, count, guiWidth);
         int cy = cellY(panelY(guiTop, slot));
 
-        if (state.canScrollBack() && inRect(mouseX, mouseY, px + PANEL_PADDING, cy,
+        if (state.canScrollBack() && inRect(mouseX, mouseY, arrowBackX(px), cy,
                 ARROW_WIDTH, CELL)) {
             return HIT_ARROW_BACK;
         }
         int visible = visibleCount(count, guiWidth);
-        if (state.canScrollForward() && inRect(mouseX, mouseY, cellX(px, visible), cy,
+        if (state.canScrollForward() && inRect(mouseX, mouseY, arrowForwardX(px, visible), cy,
                 ARROW_WIDTH, CELL)) {
             return HIT_ARROW_FORWARD;
         }

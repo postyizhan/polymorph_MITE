@@ -13,6 +13,8 @@ import net.minecraft.Packet255KickDisconnect;
 public class PolymorphClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
+        // 资源域 "polymorph" 由共通入口 Polymorph.onInitialize() 注册（main 入口在客户端
+        // JVM 同样执行），此处不重复注册。
         PolymorphPackets.registerClientReaders();
         // 共通侧的 S2CConfirmSelection.apply() 经此接口影响 UI，不直接引用客户端类型。
         ClientSelectionBridge.register(ClientSelectionState.get());
