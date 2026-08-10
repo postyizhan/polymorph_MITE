@@ -190,7 +190,7 @@ dev.emi.emi.registry.EmiRecipeFiller
 
 前置：`build.gradle` 已加 `localRuntime "com.github.MinecraftIsTooEasy:EMI:1.1.27"`，`gradlew dependencies --configuration runtimeClasspath` 确认 EMI **在运行期 classpath 上**。
 
-⚠️ **但 FishModLoader 是否发现 classpath 上的 mod（而非只扫 `run/mods/`）未经确认。** Fabric Loader 读 classpath 上的 `fabric.mod.json`，FML 的 mod 发现机制未核。若跑 dev 时 EMI 没加载，把 `EMI-1.1.27.jar` 手动放进 `run/mods/` 即可（jar 在 gradle 缓存内，或从 ModdedMITE maven 重下）。这是 EMI 验收前第一件要确认的事。
+✅ **已确认：FishModLoader 会发现 classpath 上的 mod，无需手动往 `run/mods/` 丢 jar。** `runClient` 日志的 `Loading 17 mods` 列表含 `emi 1.1.27+1.6.4-MITE+fish`，且 `Selecting config emi.mixins.json` / `Preparing emi.mixins.json (27)` 与 `Preparing polymorph.emi.mixins.json (1)` 均成功 —— 两个 config 都被选中，`@Pseudo` 目标类在场。原先「FML 可能只扫 `run/mods/`」的顾虑不成立。
 
 1. EMI 在场时 Polymorph 控件正常绘制且**在 EMI 之上**，不串色。
 2. 用 EMI 的配方填充按钮填一个**有冲突**的配方 → Polymorph 应自动选中对应配方（按输出指纹认领）。

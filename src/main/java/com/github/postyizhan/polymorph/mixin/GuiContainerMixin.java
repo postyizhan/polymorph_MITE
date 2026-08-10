@@ -1,5 +1,6 @@
 package com.github.postyizhan.polymorph.mixin;
 
+import com.github.postyizhan.polymorph.client.gui.GuiOffsetAccess;
 import com.github.postyizhan.polymorph.client.gui.SelectorGeometry;
 import com.github.postyizhan.polymorph.client.gui.SelectorRenderer;
 import com.github.postyizhan.polymorph.core.ClientSelectionState;

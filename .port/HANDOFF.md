@@ -317,11 +317,11 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 | `core/ClientSelectionState.java` | 候选集/选中项/展开态/页偏移/吞噬闩锁 | 复位以 `resetForNewScreen()` 为准，由 `initGui` TAIL 调；`visibleSlots` 由渲染侧按 GUI 宽度回填，翻页夹取用它而非固定 `PER_PAGE` |
 | `client/gui/SelectorGeometry.java` | 几何 + 命中测试 | 绘制与命中共用，避免坐标漂移；结果槽运行期从 `Slot` 读；**`panelX` 夹进 GUI 边界**（越界会撞 EMI 侧边栏，见 §10.4） |
 | `client/gui/SelectorRenderer.java` | 绘制 | 普通静态类非 mixin；GL 进出序列见 `R2`；`drawStack` 末尾必须 `glDisable(GL_DEPTH_TEST)`（`renderItemAndEffectIntoGUI` 内部 offset 205/319 各有 `glEnable` 无对应 disable）；全 ASCII 文案 |
-| `mixin/GuiOffsetAccess.java` | 暴露 `guiLeft`/`guiTop`/`xSize` | `GuiScreenMixin` 的目标是 `GuiContainer` 的父类，够不着子类 protected 成员。用接口而非扩 AW |
+| `client/gui/GuiOffsetAccess.java` | 暴露 `guiLeft`/`guiTop`/`xSize` | `GuiScreenMixin` 的目标是 `GuiContainer` 的父类，够不着子类 protected 成员。用接口而非扩 AW。**接口必须放在 mixin 包外**：mixin 包内的类只能由处理器加载，被直接引用即抛 `IllegalClassLoadError`（见 §10.5） |
 | `mixin/GuiContainerMixin.java` | 绘制转发 + 三方法点击拦截 | tooltip 由 mixin 自己调（`protected` 天然可达）且最后画；闩锁复位放 `initGui` TAIL |
 | `mixin/GuiScreenMixin.java` | 滚轮翻页 | 不 cancellable；不调 `Mouse.next()`；守卫含「指针在候选栏内」 |
 | `integration/emi/EmiRecipeFillerMixin.java` | EMI 填充后按指纹认领 | `@Pseudo` + 独立 config（`required: false`）；整体 `catch Throwable` |
-| `core/PolymorphConfig.java` | 客户端配置 | 纯 JDK `Properties`，两个开关（总开关、滚轮开关） |
+| ~~`core/PolymorphConfig.java`~~ | 客户端配置 | **未落盘**，仅设计：纯 JDK `Properties`，两个开关（总开关、滚轮开关）。见上方 ⚠️ |
 
 **与设计稿的三处修正**（实现时发现）：
 
@@ -341,8 +341,22 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 
 修法：可视格数按可用宽度算（`maxVisible`）、`panelX` 夹进 `[guiLeft, guiLeft + xSize - panelWidth]`、`ClientSelectionState.visibleSlots` 随之联动（否则「箭头说还能翻但翻了没变化」）。
 
-### 10.2 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
+### 10.5 鸭子接口放进 mixin 包 → 启动即崩（已修）
 
-### 10.2 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
+现象：`./gradlew runClient` 编译通过但启动崩，`Mixin transformation of ...mixin.GuiOffsetAccess failed`，根因是
+
+```
+IllegalClassLoadError: com.github.postyizhan.polymorph.mixin.GuiOffsetAccess is in a
+defined mixin package com.github.postyizhan.polymorph.mixin.* owned by polymorph.mixins.json
+and cannot be referenced directly
+```
+
+成因：`polymorph.mixins.json` 的 `package` 声明把整个 `...polymorph.mixin.*` 划为 mixin 包，包内每个类都只能由 mixin 处理器加载并应用到目标类。`GuiOffsetAccess` 是给 `GuiScreenMixin` 强转用的**鸭子接口**，需要被当普通类直接引用，二者冲突。
+
+`./gradlew build` 抓不到这个错 —— 类加载期才校验，编译期无感。**凡需被直接引用的类型（鸭子接口、常量类、工具类）都不能放 mixin 包。**
+
+修法：接口移到 `client/gui/GuiOffsetAccess.java`，签名不变，两个 mixin 加 import。
+
+### 10.6 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
 
 R4 的 javap 片段用**分层命名空间**（`net.minecraft.client.gui.GuiButton`、`net.minecraft.client.audio.SoundManager`），正是 §7 坑 1 记的错 jar 问题。抽验 `GuiButton.setClickedSound` —— 扁平面下**确实存在**（`playClickedSound(net.minecraft.SoundManager)`），故 R4 **结论对、命名空间引用错**。已在 R4 顶部加警示：其余条目沿用前须逐条对 `.port/mitejar.txt` 复验。
