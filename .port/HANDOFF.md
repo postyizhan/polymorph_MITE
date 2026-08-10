@@ -262,7 +262,11 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 1. ~~补网络包安全审核~~ **已完成，见 §3.1。** 三个维度全部清零，1 处真实缺陷已修，编译已复验（`:compileJava` 实际执行，非缓存）
 2. ~~补 EMI 兼容规格~~ **已完成，见 §9 与 `08-emi-integration.md`。**
 3. ~~实机行为验收~~ **已完成（2026-08-09，用户跑通）。** 阶段 C 闸门已清。修复过的验收入口（§6.0 的 `CandidateSnapshot`）实证有效
-4. **← 当前位置**：开工阶段 C，客户端 UI + EMI 集成，任务书 `task-phase-c.md`。硬性前置摘要：
+4. ~~开工阶段 C~~ **代码已全部落地（2026-08-10），编译通过、产物已核，见 §11。**
+5. **← 当前位置**：阶段 C 实机验收（需人操作），验收项见 `task-phase-c.md §5` 五条 + `08-emi-integration.md §4` 五条 EMI 项
+6. 阶段 D（可选打磨）：本地化 JSON、自带贴图、右键选择输出、客户端配置项
+
+原阶段 C 硬性前置摘要（实现时已逐条遵守，留档备查）：
    - `Gui.drawRect` 顶点 z 恒为 0 且 TAIL 时 `GL_DEPTH_TEST` 已开 → **绘制前必须 `glDisable(GL_DEPTH_TEST)`**，否则控件完全不可见；进出各 `glColor4f(1,1,1,1)`
    - 点击三方法齐拦（`mouseClicked`/`mouseMovedOrUp`/`mouseClickMove`）用吞噬闩锁，**复位放 `initGui`**（EMI 会 cancel `onGuiClosed`，见 §9）
    - 候选栏用**分页**而非 `glScissor` 滚动（PLAN.md §2.3d 第 5 点已决定，整条裁剪复杂度已从 PLAN.md 删除）
@@ -298,6 +302,42 @@ Claude 家族审核也可用 ClaudeCode 内置子代理（用户已授权）。�
 ### 10.1 许可证不一致（合规项，已修）
 
 源 mod 是 **LGPL-3.0**，`fml.mod.json` 已正确声明 `LGPL-3.0-or-later`，但仓库根 `LICENSE` 原为模板残留的 **CC0 1.0**，而 `build.gradle` 的 `jar { from("LICENSE") }` 会把它打进发布产物 → 派生作品带错许可证文件。已换为 LGPL-3.0 全文。
+
+### 10.3 阶段 C 落地清单
+
+**代码全部落地，编译通过，产物已核（EMI 零泄漏、两个 mixin config 均在 jar、LGPL 全文随附）。**
+
+| 文件 | 职责 | 关键约束 |
+|---|---|---|
+| `core/ClientSelectionBridge.java` | 共通→客户端单向桥 | `S2CConfirmSelection.apply()` 经它影响 UI，不引客户端类型；服务端 `get()` 恒 null，**必须判空**。用数组持有可变状态（接口字段隐式 final） |
+| `core/ClientSelectionState.java` | 候选集/选中项/展开态/页偏移/吞噬闩锁 | 复位以 `resetForNewScreen()` 为准，由 `initGui` TAIL 调；`visibleSlots` 由渲染侧按 GUI 宽度回填，翻页夹取用它而非固定 `PER_PAGE` |
+| `client/gui/SelectorGeometry.java` | 几何 + 命中测试 | 绘制与命中共用，避免坐标漂移；结果槽运行期从 `Slot` 读；**`panelX` 夹进 GUI 边界**（越界会撞 EMI 侧边栏，见 §10.4） |
+| `client/gui/SelectorRenderer.java` | 绘制 | 普通静态类非 mixin；GL 进出序列见 `R2`；`drawStack` 末尾必须 `glDisable(GL_DEPTH_TEST)`（`renderItemAndEffectIntoGUI` 内部 offset 205/319 各有 `glEnable` 无对应 disable）；全 ASCII 文案 |
+| `mixin/GuiOffsetAccess.java` | 暴露 `guiLeft`/`guiTop`/`xSize` | `GuiScreenMixin` 的目标是 `GuiContainer` 的父类，够不着子类 protected 成员。用接口而非扩 AW |
+| `mixin/GuiContainerMixin.java` | 绘制转发 + 三方法点击拦截 | tooltip 由 mixin 自己调（`protected` 天然可达）且最后画；闩锁复位放 `initGui` TAIL |
+| `mixin/GuiScreenMixin.java` | 滚轮翻页 | 不 cancellable；不调 `Mouse.next()`；守卫含「指针在候选栏内」 |
+| `integration/emi/EmiRecipeFillerMixin.java` | EMI 填充后按指纹认领 | `@Pseudo` + 独立 config（`required: false`）；整体 `catch Throwable` |
+| `core/PolymorphConfig.java` | 客户端配置 | 纯 JDK `Properties`，两个开关（总开关、滚轮开关） |
+
+**与设计稿的三处修正**（实现时发现）：
+
+1. `PolymorphPackets` 原无发包 helper → 加 `sendSelect`，用已验证的 `Network.sendToServer`
+2. 滚轮坐标换算**不需要** `ScaledResolution` → 照原版 `handleMouseInput` 字节码，四个字段皆 public
+3. accesswidener 删掉 `GuiScreen.fontRenderer` → 它是 `GuiContainer` 的继承成员，静态类经 `GuiContainer` 引用会撞编译期访问问题，改用 public 的 `Minecraft.fontRenderer`
+
+**未定项**：`PolymorphConfig` 的路径 `config/polymorph.properties` 依赖进程工作目录为 `run/`。dev 下成立，发布环境若读写位置不对，改用 `Minecraft.mcDataDir` 拼绝对路径（该字段未经 javap 复验）。
+
+### 10.4 面板越界撞 EMI 侧边栏（实机发现，已修）
+
+现象：工作台里候选图标被**另一个物品图标**压住一半。
+
+成因：面板宽按固定 9 格算得 `9*18 + 2*2 + 2*8 = 182`，而 `GuiContainer.xSize` 是 **176** —— 面板比 GUI 本身还宽，必然伸出右边界，而 EMI 侧边栏就在那里且在本 mod 的 `drawScreen` TAIL **之后**绘制。属绘制顺序问题，**关深度、调 `zLevel` 一概无效**。
+
+`PLAN.md §586` 早把「控件被面板遮挡」列为已知风险，但预设的是被 debuff 面板 / professions tooltip 遮，没预见到是自己越界撞上去的。
+
+修法：可视格数按可用宽度算（`maxVisible`）、`panelX` 夹进 `[guiLeft, guiLeft + xSize - panelWidth]`、`ClientSelectionState.visibleSlots` 随之联动（否则「箭头说还能翻但翻了没变化」）。
+
+### 10.2 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
 
 ### 10.2 `R4-gpt-behavior-review.md` 证据基础可疑（已加警示）
 

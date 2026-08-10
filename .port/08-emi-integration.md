@@ -188,7 +188,9 @@ dev.emi.emi.registry.EmiRecipeFiller
 
 ## 4. 验收项（并入 `PLAN.md §5` 阶段 C）
 
-前置：`build.gradle` 加 `localRuntime "com.github.MinecraftIsTooEasy:EMI:1.1.27"`。当前 `run/mods/` 为空，**EMI 集成目前根本无法验收**。
+前置：`build.gradle` 已加 `localRuntime "com.github.MinecraftIsTooEasy:EMI:1.1.27"`，`gradlew dependencies --configuration runtimeClasspath` 确认 EMI **在运行期 classpath 上**。
+
+⚠️ **但 FishModLoader 是否发现 classpath 上的 mod（而非只扫 `run/mods/`）未经确认。** Fabric Loader 读 classpath 上的 `fabric.mod.json`，FML 的 mod 发现机制未核。若跑 dev 时 EMI 没加载，把 `EMI-1.1.27.jar` 手动放进 `run/mods/` 即可（jar 在 gradle 缓存内，或从 ModdedMITE maven 重下）。这是 EMI 验收前第一件要确认的事。
 
 1. EMI 在场时 Polymorph 控件正常绘制且**在 EMI 之上**，不串色。
 2. 用 EMI 的配方填充按钮填一个**有冲突**的配方 → Polymorph 应自动选中对应配方（按输出指纹认领）。
